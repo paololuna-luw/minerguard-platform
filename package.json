@@ -2,7 +2,8 @@
   "name": "minerguard-platform",
   "version": "0.1.0",
   "private": true,
-  "description": "Plataforma de monitoreo para seguridad y trazabilidad de mineros en zonas subterraneas.",
+  "description": "Real-time monitoring platform for miner safety and traceability in underground mining zones.",
+  "license": "MIT",
   "workspaces": [
     "apps/*",
     "packages/*"
