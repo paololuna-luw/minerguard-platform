@@ -2,6 +2,8 @@
 
 MinerGuard is a real-time monitoring platform for underground mining operations. It ingests telemetry from devices carried by miners and installed on nodes and gateways, estimates each person's last known zone, raises alerts, and displays operational status on a live web dashboard.
 
+**Live demo:** [minerguard-platform-frontend.vercel.app](https://minerguard-platform-frontend.vercel.app)
+
 ## Problem
 
 Underground mines are low-connectivity, high-risk environments where knowing a worker's last known location during an incident (gas leak, collapse, lost signal) can determine response time. MinerGuard is built to track that state continuously and surface it to a control room in real time, instead of relying on manual check-ins.
