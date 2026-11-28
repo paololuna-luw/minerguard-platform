@@ -158,6 +158,15 @@ textarea {
   }
 }
 
+@media (max-width: 1023px) and (hover: none), (max-width: 1023px) and (pointer: coarse) {
+  .interactive-network-canvas,
+  .network-bg::before,
+  .network-bg::after {
+    display: none;
+    animation: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .interactive-network-canvas,
   .network-bg::before,

@@ -19,6 +19,8 @@ export function InteractiveBackground() {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const phone = window.matchMedia("(max-width: 1023px) and (hover: none), (max-width: 1023px) and (pointer: coarse)");
+    if (phone.matches) return;
     const drawingCanvas: HTMLCanvasElement = canvas;
 
     const context = drawingCanvas.getContext("2d");
