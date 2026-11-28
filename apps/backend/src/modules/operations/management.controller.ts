@@ -9,6 +9,12 @@ import { ManagementService, SessionUser } from "./management.service";
 export class ManagementController {
   constructor(private readonly management: ManagementService) {}
 
+  @Patch("organization")
+  @Roles("admin", "editor")
+  updateOrganization(@Body() body: { name?: string }) {
+    return this.management.updateOrganization(body);
+  }
+
   @Post("mines")
   @Roles("admin", "editor")
   createMine(@Body() body: { name?: string; location?: string }) {

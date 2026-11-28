@@ -7,6 +7,12 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model Organization {
+  id        String   @id @default("default")
+  name      String
+  updatedAt DateTime @updatedAt
+}
+
 model Mine {
   id        String   @id @default(uuid())
   name      String

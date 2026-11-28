@@ -52,6 +52,7 @@ type User = {
 };
 
 type DashboardData = {
+  organization?: { name: string };
   summary: {
     minersActive: number;
     devicesLinked: number;
@@ -216,19 +217,7 @@ function orderMines(mines: any[]) {
   });
 }
 
-function shortMineName(name?: string) {
-  return String(name ?? "")
-    .replace(/^mina\s+/i, "")
-    .replace(/^socavon central\s+/i, "")
-    .trim();
-}
-
-function operationScope(mines: { name?: string }[]) {
-  if (mines.length === 0) return "LoRa y signos vitales";
-  if (mines.length === 1) return `LoRa y signos vitales · ${mines[0].name}`;
-  if (mines.length > 4) return `LoRa y signos vitales · ${mines.length} minas`;
-  return `LoRa y signos vitales · ${mines.map((mine) => shortMineName(mine.name)).filter(Boolean).join(" · ")}`;
-}
+const defaultCompanyName = "Compañía Minera Cordillera Andina";
 
 const zonePalette = ["#1f4d6e", "#2f6f73", "#3d7a4a", "#8a5a2b", "#6b4c7a", "#a54848"];
 
@@ -318,6 +307,7 @@ export default function DashboardPage() {
     severity: "all"
   });
   const [sessionOpen, setSessionOpen] = useState(false);
+  const [companyDraft, setCompanyDraft] = useState<string | null>(null);
 
   useEffect(() => {
     if (!message) return;
@@ -377,6 +367,24 @@ export default function DashboardPage() {
       throw new Error(text || `HTTP ${response.status}`);
     }
     return response.json();
+  }
+
+  async function saveCompany() {
+    const name = companyDraft?.trim() ?? "";
+    if (!name) {
+      setMessage("Escribe el nombre de la empresa");
+      return;
+    }
+    try {
+      const saved = await api("/api/organization", {
+        method: "PATCH",
+        body: JSON.stringify({ name })
+      });
+      setData((current) => (current ? { ...current, organization: { name: saved.name } } : current));
+      setCompanyDraft(null);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "No se pudo guardar la empresa");
+    }
   }
 
   async function load(authToken: string) {
@@ -601,6 +609,7 @@ export default function DashboardPage() {
   const visibleNav = navItems.filter((item) => !item.adminOnly || isAdmin);
   const mines = orderMines(data.mines);
   const selectedMine = mines.find((mine) => mine.id === mapMineId) ?? mines[0];
+  const companyName = data.organization?.name || defaultCompanyName;
 
   return (
     <main className="network-bg h-dvh bg-[#f4f6f8] text-[#172026]">
@@ -611,7 +620,34 @@ export default function DashboardPage() {
             <BrandLogo />
             <div className="hidden border-l border-[#d8dee4] pl-4 sm:block">
               <p className="text-sm font-medium text-[#172026]">Centro de monitoreo operativo</p>
-              <p className="text-xs text-[#52616b]">{operationScope(mines)}</p>
+              {companyDraft === null ? (
+                <p className="flex items-center gap-2 text-xs text-[#52616b]">
+                  <span>LoRa y signos vitales · {companyName}</span>
+                  {canWrite ? (
+                    <button type="button" onClick={() => setCompanyDraft(companyName)} className="font-semibold text-[#2f6f73]">
+                      Editar empresa
+                    </button>
+                  ) : null}
+                </p>
+              ) : (
+                <form
+                  className="mt-1 flex flex-wrap items-center gap-2"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void saveCompany();
+                  }}
+                >
+                  <input
+                    value={companyDraft}
+                    onChange={(event) => setCompanyDraft(event.target.value)}
+                    maxLength={80}
+                    aria-label="Nombre de la empresa"
+                    className="w-64 rounded border border-[#d8dee4] px-2 py-1 text-xs text-[#172026]"
+                  />
+                  <button type="submit" className="text-xs font-semibold text-[#2f6f73]">Guardar</button>
+                  <button type="button" onClick={() => setCompanyDraft(null)} className="text-xs text-[#52616b]">Cancelar</button>
+                </form>
+              )}
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-3 text-sm">

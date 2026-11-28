@@ -35,6 +35,12 @@ async function main() {
     });
   }
 
+  await prisma.organization.upsert({
+    where: { id: "default" },
+    update: {},
+    create: { id: "default", name: "Compañía Minera Cordillera Andina" }
+  });
+
   const adminRole = await prisma.role.findUniqueOrThrow({
     where: { name: "admin" }
   });

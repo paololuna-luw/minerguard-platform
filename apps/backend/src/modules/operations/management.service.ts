@@ -36,6 +36,26 @@ export class ManagementService {
     return links.map((link) => link.mineId);
   }
 
+  async getOrganization() {
+    const current = await this.prisma.organization.findUnique({ where: { id: "default" } });
+    if (current) return current;
+    return this.prisma.organization.create({
+      data: { id: "default", name: "Compañía Minera Cordillera Andina" }
+    });
+  }
+
+  async updateOrganization(input: { name?: string }) {
+    const name = requiredText(input.name, "El nombre de la empresa es obligatorio");
+    if (name.length > 80) {
+      throw new BadRequestException("El nombre de la empresa admite hasta 80 caracteres");
+    }
+    return this.prisma.organization.upsert({
+      where: { id: "default" },
+      update: { name },
+      create: { id: "default", name }
+    });
+  }
+
   async createMine(input: { name?: string; location?: string }) {
     const name = requiredText(input.name, "El nombre de la mina es obligatorio");
     return this.prisma.mine.create({

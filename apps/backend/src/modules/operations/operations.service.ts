@@ -7,7 +7,7 @@ export class OperationsService {
 
   async getDashboard(scope: string[] | null = null) {
     const byMine = scope ? { mineId: { in: scope } } : {};
-    const [miners, devices, gateways, alerts, mines] = await Promise.all([
+    const [miners, devices, gateways, alerts, mines, organization] = await Promise.all([
       this.prisma.miner.findMany({
         where: byMine,
         include: {
@@ -82,10 +82,14 @@ export class OperationsService {
           gateways: { include: { zone: true } }
         },
         orderBy: { name: "asc" }
-      })
+      }),
+      this.prisma.organization.findUnique({ where: { id: "default" } })
     ]);
 
     return {
+      organization: {
+        name: organization?.name ?? "Compañía Minera Cordillera Andina"
+      },
       summary: {
         minersActive: miners.filter((miner) => miner.status === "active").length,
         devicesLinked: devices.filter((device) => Boolean(device.minerId)).length,
