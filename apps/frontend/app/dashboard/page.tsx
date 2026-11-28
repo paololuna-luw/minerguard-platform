@@ -739,7 +739,7 @@ export default function DashboardPage() {
         </nav>
 
         <section key={view === "miners" && selectedMiner ? `miner-${selectedMiner.id}` : view} className="soft-in min-h-0 min-w-0 lg:overflow-y-auto">
-          {view === "overview" && <Overview data={data} setView={setView} />}
+          {view === "overview" && <Overview data={data} mines={mines} filters={filters} setFilters={setFilters} setView={setView} />}
           {view === "miners" && (
             selectedMiner ? (
               <MinerProfile
@@ -791,6 +791,7 @@ export default function DashboardPage() {
           {view === "alerts" && (
             <Alerts
               alerts={data.alerts}
+              mines={mines}
               filters={filters}
               setFilters={setFilters}
               canOperate={canOperate}
@@ -931,43 +932,67 @@ export default function DashboardPage() {
   );
 }
 
-function Overview({ data, setView }: { data: DashboardData; setView: (view: ViewKey) => void }) {
-  const minersWithVitals = data.miners.filter((miner) => latestVitalsFromMiner(miner));
-  const riskMiners = data.miners.filter((miner) => minerRisk(miner) >= 3);
-  const lowBatteryDevices = data.devices.filter((device) => batteryRisk(device) >= 3);
-  const onlineGateways = data.gateways.filter((gateway) => gateway.status === "online").length;
-  const coverage = data.gateways.length > 0 ? Math.round((onlineGateways / data.gateways.length) * 100) : 0;
-  const avgHeartRate = average(data.miners.map((miner) => latestVitalsFromMiner(miner)?.heartRate));
-  const avgSpo2 = average(data.miners.map((miner) => latestVitalsFromMiner(miner)?.spo2));
-  const avgBattery = average(data.devices.map((device) => device.telemetry?.[0]?.battery));
-  const avgRssi = average(data.devices.map((device) => device.telemetry?.[0]?.signalRssi));
-  const priorityAlerts = prioritySort(data.alerts.filter((alert) => alert.status !== "resolved"), alertPriority).slice(0, 3);
+function mineLabel(mines: any[], mineId?: string) {
+  if (!mineId) return "";
+  return mines.find((mine) => mine.id === mineId)?.name ?? "";
+}
+
+function Overview({ data, mines, filters, setFilters, setView }: { data: DashboardData; mines: any[]; filters: any; setFilters: (filters: any) => void; setView: (view: ViewKey) => void }) {
+  const inScope = (item: { mineId?: string }) => filters.mine === "all" || item.mineId === filters.mine;
+  const miners = data.miners.filter(inScope);
+  const devices = data.devices.filter(inScope);
+  const gateways = data.gateways.filter(inScope);
+  const alerts = data.alerts.filter(inScope);
+  const scopeName = filters.mine === "all" ? "Todas las minas" : mineLabel(mines, filters.mine) || "Mina";
+  const minersWithVitals = miners.filter((miner) => latestVitalsFromMiner(miner));
+  const riskMiners = miners.filter((miner) => minerRisk(miner) >= 3);
+  const lowBatteryDevices = devices.filter((device) => batteryRisk(device) >= 3);
+  const onlineGateways = gateways.filter((gateway) => gateway.status === "online").length;
+  const coverage = gateways.length > 0 ? Math.round((onlineGateways / gateways.length) * 100) : 0;
+  const avgHeartRate = average(miners.map((miner) => latestVitalsFromMiner(miner)?.heartRate));
+  const avgSpo2 = average(miners.map((miner) => latestVitalsFromMiner(miner)?.spo2));
+  const avgBattery = average(devices.map((device) => device.telemetry?.[0]?.battery));
+  const avgRssi = average(devices.map((device) => device.telemetry?.[0]?.signalRssi));
+  const openAlerts = alerts.filter((alert) => alert.status === "open" || alert.status === "acknowledged");
+  const activeMiners = miners.filter((miner) => miner.status === "active").length;
+  const priorityAlerts = prioritySort(alerts.filter((alert) => alert.status !== "resolved"), alertPriority).slice(0, 3);
   const cards = [
-    { label: "Personal activo", value: data.summary.minersActive, detail: `${riskMiners.length} en revision`, target: "miners" as ViewKey, tone: riskMiners.length > 0 ? "warning" : "normal" },
+    { label: "Personal activo", value: activeMiners, detail: `${riskMiners.length} en revision`, target: "miners" as ViewKey, tone: riskMiners.length > 0 ? "warning" : "normal" },
     { label: "Salud monitoreada", value: minersWithVitals.length, detail: `${avgHeartRate ?? "N/D"} bpm / ${avgSpo2 ?? "N/D"}% SpO2`, target: "miners" as ViewKey, tone: "normal" },
-    { label: "Cobertura LoRa", value: `${coverage}%`, detail: `${onlineGateways}/${data.gateways.length} nodos online`, target: "gateways" as ViewKey, tone: coverage < 80 ? "warning" : "normal" },
-    { label: "Alertas abiertas", value: data.summary.alertsOpen, detail: `${data.alerts.filter((alert) => alert.severity === "critical" && alert.status !== "resolved").length} criticas`, target: "alerts" as ViewKey, tone: data.summary.alertsOpen > 0 ? "critical" : "normal" }
+    { label: "Cobertura LoRa", value: `${coverage}%`, detail: `${onlineGateways}/${gateways.length} nodos online`, target: "gateways" as ViewKey, tone: coverage < 80 ? "warning" : "normal" },
+    { label: "Alertas abiertas", value: openAlerts.length, detail: `${alerts.filter((alert) => alert.severity === "critical" && alert.status !== "resolved").length} criticas`, target: "alerts" as ViewKey, tone: openAlerts.length > 0 ? "critical" : "normal" }
   ];
 
   return (
     <div className="space-y-5">
+      <div className="flex flex-col gap-3 rounded border border-[#d8dee4] bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#6b7a84]">Resumen</p>
+          <h2 className="text-lg font-semibold">{scopeName}</h2>
+          <p className="text-sm text-[#52616b]">{filters.mine === "all" ? "Cifras de las minas de la empresa, juntas." : "Cifras de esta mina."}</p>
+        </div>
+        <select className="rounded border border-[#c7d0d8] bg-white px-3 py-2 text-sm" value={filters.mine} onChange={(event) => setFilters({ ...filters, mine: event.target.value })} aria-label="Mina del resumen">
+          <option value="all">Todas las minas</option>
+          {mines.map((mine) => <option key={mine.id} value={mine.id}>{mine.name}</option>)}
+        </select>
+      </div>
       <div className="grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
         <BarChart
           title="Alertas por severidad"
           items={[
-            { label: "Críticas", value: data.alerts.filter((alert) => alert.severity === "critical" && alert.status !== "resolved").length, color: "#a54848" },
-            { label: "Altas", value: data.alerts.filter((alert) => alert.severity === "high" && alert.status !== "resolved").length, color: "#b08a27" },
-            { label: "Medias", value: data.alerts.filter((alert) => alert.severity === "medium" && alert.status !== "resolved").length, color: "#2f6f73" },
-            { label: "Bajas", value: data.alerts.filter((alert) => alert.severity === "low" && alert.status !== "resolved").length, color: "#8aa0a6" }
+            { label: "Críticas", value: alerts.filter((alert) => alert.severity === "critical" && alert.status !== "resolved").length, color: "#a54848" },
+            { label: "Altas", value: alerts.filter((alert) => alert.severity === "high" && alert.status !== "resolved").length, color: "#b08a27" },
+            { label: "Medias", value: alerts.filter((alert) => alert.severity === "medium" && alert.status !== "resolved").length, color: "#2f6f73" },
+            { label: "Bajas", value: alerts.filter((alert) => alert.severity === "low" && alert.status !== "resolved").length, color: "#8aa0a6" }
           ]}
         />
         <BarChart
           title="Personal por estado"
           items={[
-            { label: "Activos", value: data.miners.filter((miner) => miner.status === "active").length, color: "#4b8f5a" },
-            { label: "En revisión", value: data.miners.filter((miner) => miner.status === "warning").length, color: "#b08a27" },
-            { label: "Emergencia", value: data.miners.filter((miner) => miner.status === "emergency").length, color: "#a54848" },
-            { label: "Inactivos", value: data.miners.filter((miner) => miner.status === "inactive").length, color: "#8aa0a6" }
+            { label: "Activos", value: miners.filter((miner) => miner.status === "active").length, color: "#4b8f5a" },
+            { label: "En revisión", value: miners.filter((miner) => miner.status === "warning").length, color: "#b08a27" },
+            { label: "Emergencia", value: miners.filter((miner) => miner.status === "emergency").length, color: "#a54848" },
+            { label: "Inactivos", value: miners.filter((miner) => miner.status === "inactive").length, color: "#8aa0a6" }
           ]}
         />
       </div>
@@ -993,12 +1018,12 @@ function Overview({ data, setView }: { data: DashboardData; setView: (view: View
           <div className="grid gap-3 md:grid-cols-3">
             <Info label="Dispositivos baja bateria" value={String(lowBatteryDevices.length)} />
             <Info label="RSSI promedio" value={avgRssi ? `${avgRssi} dBm` : "N/D"} />
-            <Info label="Mineros con vitales" value={`${minersWithVitals.length}/${data.miners.length}`} />
+            <Info label="Mineros con vitales" value={`${minersWithVitals.length}/${miners.length}`} />
           </div>
         </Panel>
         <Panel title="Prioridad actual" subtitle="Las tres vivas más graves. Una crítica atendida va antes que una baja abierta.">
           {priorityAlerts.map((alert) => (
-            <Row key={alert.id} title={alert.message} meta={`${alert.type} - ${alert.device?.miner?.fullName ?? alert.device?.code ?? "Operacion"}`} status={alert.status} severity={alert.severity} detail={alertStateLine(alert)} />
+            <Row key={alert.id} title={alert.message} meta={`${mineLabel(mines, alert.mineId) || "Sin mina"} · ${alert.type} - ${alert.device?.miner?.fullName ?? alert.device?.code ?? "Operacion"}`} status={alert.status} severity={alert.severity} detail={alertStateLine(alert)} />
           ))}
           {priorityAlerts.length === 0 ? <EmptyState /> : null}
           <button type="button" onClick={() => setView("alerts")} className="text-sm font-semibold text-[#2f6f73]">Abrir el centro de alertas</button>
@@ -1113,7 +1138,7 @@ function FilterBar({
         onChange={(event) => setFilters({ ...filters, search: event.target.value })}
       />
       {mines.length > 0 ? (
-        <select className="rounded border border-[#c7d0d8] bg-white px-3 py-2 text-sm" value={filters.mine} onChange={(event) => setFilters({ ...filters, mine: event.target.value })}>
+        <select className="rounded border border-[#c7d0d8] bg-white px-3 py-2 text-sm" value={filters.mine} onChange={(event) => setFilters({ ...filters, mine: event.target.value })} aria-label="Filtrar por mina">
           <option value="all">Todas las minas</option>
           {mines.map((mine) => <option key={mine.id} value={mine.id}>{mine.name}</option>)}
         </select>
@@ -1288,26 +1313,28 @@ function Gateways({ gateways, mines, filters, setFilters, canWrite, onCreate, on
   );
 }
 
-function Alerts({ alerts, compact = false, filters, setFilters, canOperate = false, onUpdate }: { alerts: any[]; compact?: boolean; filters?: any; setFilters?: (filters: any) => void; canOperate?: boolean; onUpdate?: (id: string, status: string) => void }) {
+function Alerts({ alerts, mines = [], compact = false, filters, setFilters, canOperate = false, onUpdate }: { alerts: any[]; mines?: any[]; compact?: boolean; filters?: any; setFilters?: (filters: any) => void; canOperate?: boolean; onUpdate?: (id: string, status: string) => void }) {
+  const scopeName = !filters || filters.mine === "all" ? "Todas las minas" : mineLabel(mines, filters.mine) || "Mina";
   const filtered = prioritySort(filters
     ? alerts.filter((alert) => {
-        const text = `${alert.message} ${alert.type} ${alert.device?.code ?? ""} ${alert.device?.miner?.fullName ?? ""}`;
-        return matchesText(text, filters.search) && (filters.status === "all" || alert.status === filters.status) && (filters.severity === "all" || alert.severity === filters.severity);
+        const mineName = mineLabel(mines, alert.mineId);
+        const text = `${alert.message} ${alert.type} ${alert.device?.code ?? ""} ${alert.device?.miner?.fullName ?? ""} ${mineName}`;
+        return matchesText(text, filters.search) && (filters.status === "all" || alert.status === filters.status) && (filters.severity === "all" || alert.severity === filters.severity) && (filters.mine === "all" || alert.mineId === filters.mine);
       })
     : alerts, alertPriority);
 
   return (
-    <Panel title={compact ? "Alertas recientes" : "Centro de alertas"} subtitle="Las críticas van primero. Dentro de la misma gravedad, la abierta va antes que la atendida. Las cerradas quedan al final.">
+    <Panel title={compact ? "Alertas recientes" : `Centro de alertas · ${scopeName}`} subtitle="Las críticas van primero. Dentro de la misma gravedad, la abierta va antes que la atendida. Las cerradas quedan al final.">
       {!compact && filters && setFilters ? (
         <>
           <MiniStats items={[["Resultados", filtered.length], ["Abiertas", filtered.filter((alert) => alert.status === "open").length], ["Criticas", filtered.filter((alert) => alert.severity === "critical").length], ["Resueltas", filtered.filter((alert) => alert.status === "resolved").length]]} />
-          <FilterBar filters={filters} setFilters={setFilters} statuses={uniqueValues(alerts, (alert) => alert.status)} severities={uniqueValues(alerts, (alert) => alert.severity)} placeholder="Buscar alerta, dispositivo o minero" />
+          <FilterBar filters={filters} setFilters={setFilters} mines={mines} statuses={uniqueValues(alerts, (alert) => alert.status)} severities={uniqueValues(alerts, (alert) => alert.severity)} placeholder="Buscar alerta, dispositivo, minero o mina" />
         </>
       ) : null}
       <div className={listPane}>
         {filtered.map((alert) => (
           <div key={alert.id} className="space-y-2">
-            <Row title={alert.message} meta={`${alert.type} - ${alert.device?.miner?.fullName ?? alert.device?.code ?? "Operacion"}`} status={alert.status} severity={alert.severity} detail={alertStateLine(alert)} />
+            <Row title={alert.message} meta={`${mineLabel(mines, alert.mineId) || "Sin mina"} · ${alert.type} - ${alert.device?.miner?.fullName ?? alert.device?.code ?? "Operacion"}`} status={alert.status} severity={alert.severity} detail={alertStateLine(alert)} />
             {canOperate && onUpdate && alert.status !== "resolved" ? (
               <div className="flex justify-end gap-2">
                 {alert.status === "open" ? <button onClick={() => onUpdate(alert.id, "acknowledged")} className="rounded border border-[#d8ba6a] px-3 py-1 text-xs font-semibold text-[#765600]">Atender</button> : null}
