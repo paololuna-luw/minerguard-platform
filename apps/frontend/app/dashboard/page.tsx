@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { planOfMine, sheetLabels, type SheetIndex } from "@minerguard/shared";
 import { sheetOf } from "../components/asset-codes";
 import type { OperationalPoint } from "../components/operational-map";
@@ -19,6 +19,7 @@ import {
   ShiftReport,
   ZoneForm,
   alertPriority,
+  deviceTypes,
   severityChipClass,
   severityLabel
 } from "../components/operations-ui";
@@ -84,6 +85,8 @@ const navGroups = [
   { title: "Activos", keys: ["devices", "gateways", "mines", "report"] },
   { title: "Cuenta", keys: ["users", "settings"] }
 ];
+
+const phoneNavKeys = ["overview", "alerts", "miners", "map", "devices", "gateways", "mines", "report", "users", "settings"];
 
 const listPane = "max-h-[calc(100dvh-28rem)] min-h-[220px] space-y-3 overflow-y-auto overscroll-contain pr-1";
 
@@ -169,9 +172,9 @@ function statusRisk(status?: string) {
 }
 
 function riskLabel(level: number) {
-  if (level >= 4) return "Critico";
-  if (level === 3) return "Revision";
-  if (level === 2) return "Atencion";
+  if (level >= 4) return "Crítico";
+  if (level === 3) return "Revisión";
+  if (level === 2) return "Atención";
   return "Estable";
 }
 
@@ -309,6 +312,52 @@ export default function DashboardPage() {
   });
   const [sessionOpen, setSessionOpen] = useState(false);
   const [companyDraft, setCompanyDraft] = useState<string | null>(null);
+
+  const boardRef = useRef<HTMLDivElement>(null);
+  const skipViewWrite = useRef(true);
+  const skipMineWrite = useRef(true);
+
+  useEffect(() => {
+    const storedView = window.sessionStorage.getItem("minerguard_view");
+    if (storedView && navItems.some((item) => item.key === storedView)) {
+      setView(storedView as ViewKey);
+    }
+    const storedMine = window.sessionStorage.getItem("minerguard_mine");
+    if (storedMine) setFilters((current) => ({ ...current, mine: storedMine }));
+  }, []);
+
+  useEffect(() => {
+    if (skipViewWrite.current) {
+      skipViewWrite.current = false;
+      return;
+    }
+    window.sessionStorage.setItem("minerguard_view", view);
+  }, [view]);
+
+  useEffect(() => {
+    boardRef.current?.scrollTo({ top: 0 });
+  }, [view, selectedMiner?.id]);
+
+  useEffect(() => {
+    if (skipMineWrite.current) {
+      skipMineWrite.current = false;
+      return;
+    }
+    window.sessionStorage.setItem("minerguard_mine", filters.mine);
+  }, [filters.mine]);
+
+  useEffect(() => {
+    if (!data) return;
+    if (filters.mine !== "all" && !data.mines.some((mine) => mine.id === filters.mine)) {
+      setFilters((current) => ({ ...current, mine: "all" }));
+    }
+  }, [data, filters.mine]);
+
+  useEffect(() => {
+    if (user && view === "users" && !user.roles.some((role) => role.name === "admin")) {
+      setView("overview");
+    }
+  }, [user, view]);
 
   useEffect(() => {
     if (!message) return;
@@ -603,6 +652,12 @@ export default function DashboardPage() {
     };
   }, [token, selectedMiner?.id, data]);
 
+  function openView(key: ViewKey) {
+    setSessionOpen(false);
+    setView(key);
+    if (key === "miners") setSelectedMiner(null);
+  }
+
   if (loading || !data || !user) {
     return <main className="network-bg grid min-h-screen place-items-center bg-[#f4f6f8] text-[#52616b]">Cargando MinerGuard...</main>;
   }
@@ -618,7 +673,9 @@ export default function DashboardPage() {
       <header className="mg-crest z-[80] shrink-0 border-b border-[#d8dee4] bg-white">
         <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-4 md:flex-row md:items-center md:justify-between">
           <div className="flex items-center gap-4">
-            <BrandLogo />
+            <button type="button" onClick={() => openView("overview")} className="rounded" aria-label="Ir al resumen">
+              <BrandLogo />
+            </button>
             <div className="hidden border-l border-[#d8dee4] pl-4 sm:block">
               <p className="text-sm font-medium text-[#172026]">Centro de monitoreo operativo</p>
               {companyDraft === null ? (
@@ -703,24 +760,41 @@ export default function DashboardPage() {
           <div className="mx-auto flex max-w-7xl gap-2 overflow-x-auto px-4 py-2">
             <SignalPill label="Minas" value={String(mines.length)} />
             <SignalPill label="Personal activo" value={String(data.summary.minersActive)} />
-            <SignalPill label="Nodos online" value={String(data.summary.gatewaysOnline)} />
+            <SignalPill label="Nodos en línea" value={String(data.summary.gatewaysOnline)} />
             <SignalPill label="Alertas vivas" value={String(data.summary.alertsOpen)} tone={data.summary.alertsOpen > 0 ? "warn" : "ok"} />
             <SignalPill label="Críticas" value={String(data.alerts.filter((alert) => alert.severity === "critical" && alert.status !== "resolved").length)} tone="bad" />
           </div>
         </div>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto lg:overflow-hidden">
+      <div ref={boardRef} className="min-h-0 flex-1 overflow-y-auto lg:overflow-hidden">
       <div className="mx-auto grid w-full max-w-7xl gap-5 px-4 py-5 lg:h-full lg:grid-cols-[220px_1fr] lg:overflow-hidden">
-        <nav className="mg-crest rounded border border-[#d8dee4] bg-white p-2 lg:min-h-0 lg:overflow-y-auto">
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-1">
+        <nav className="mg-crest rounded border border-[#d8dee4] bg-white p-2 lg:min-h-0 lg:overflow-y-auto" aria-label="Secciones">
+          <div className="mg-nav-scroll flex gap-2 overflow-x-auto lg:hidden">
+            {phoneNavKeys.map((key) => visibleNav.find((item) => item.key === key)).filter((item): item is (typeof visibleNav)[number] => Boolean(item)).map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => openView(item.key)}
+                className={`inline-flex shrink-0 items-center gap-2 rounded-full px-3 py-1.5 text-sm ${
+                  view === item.key ? "bg-[#2f6f73] font-semibold text-white" : "bg-[#f4f6f8] text-[#2f3b43]"
+                }`}
+              >
+                {item.label}
+                {item.key === "alerts" && data.summary.alertsOpen > 0 ? (
+                  <span className={`rounded-full px-1.5 text-[10px] font-bold ${view === item.key ? "bg-white/25" : "bg-[#fff1f1] text-[#8a2e2e]"}`}>{data.summary.alertsOpen}</span>
+                ) : null}
+              </button>
+            ))}
+          </div>
+          <div className="hidden lg:grid lg:grid-cols-1 lg:gap-0">
             {navGroups.map((group) => {
               const items = group.keys
                 .map((key) => visibleNav.find((item) => item.key === key))
                 .filter((item): item is (typeof visibleNav)[number] => Boolean(item));
               if (items.length === 0) return null;
               return (
-                <div key={group.title} role="group" aria-label={group.title} className="col-span-2 mt-2 grid gap-1 border-t border-[#d5dee3] pt-2 first:mt-0 first:border-t-0 first:pt-0 sm:col-span-4 lg:col-span-1">
+                <div key={group.title} role="group" aria-label={group.title} className="mt-2 grid gap-1 border-t border-[#d5dee3] pt-2 first:mt-0 first:border-t-0 first:pt-0">
                   <div className="mb-1 flex items-center gap-2 px-1">
                     <span className="pointer-events-none rounded-full bg-[#d5e3e6] px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.18em] text-[#1f4a4e]">{group.title}</span>
                     <span className="h-px flex-1 bg-[#d5dee3]" aria-hidden="true" />
@@ -728,18 +802,18 @@ export default function DashboardPage() {
                   {items.map((item) => (
                     <button
                       key={item.key}
-                      onClick={() => {
-                        setSessionOpen(false);
-                        setView(item.key);
-                        if (item.key === "miners") setSelectedMiner(null);
-                      }}
-                      className={`w-full rounded px-3 py-2 text-left text-sm transition ${
+                      type="button"
+                      onClick={() => openView(item.key)}
+                      className={`flex w-full items-center justify-between gap-2 rounded px-3 py-2 text-left text-sm transition ${
                         view === item.key
-                          ? "bg-[#2f6f73] font-semibold text-white"
+                          ? "bg-[#2f6f73] font-semibold text-white shadow-sm"
                           : "text-[#2f3b43] hover:bg-[#eef2f4]"
                       }`}
                     >
-                      {item.label}
+                      <span>{item.label}</span>
+                      {item.key === "alerts" && data.summary.alertsOpen > 0 ? (
+                        <span className={`rounded-full px-1.5 text-[10px] font-bold ${view === item.key ? "bg-white/25" : "bg-[#fff1f1] text-[#8a2e2e]"}`}>{data.summary.alertsOpen}</span>
+                      ) : null}
                     </button>
                   ))}
                 </div>
@@ -967,7 +1041,7 @@ function Overview({ data, mines, filters, setFilters, setView }: { data: Dashboa
   const activeMiners = miners.filter((miner) => miner.status === "active").length;
   const priorityAlerts = prioritySort(alerts.filter((alert) => alert.status !== "resolved"), alertPriority).slice(0, 3);
   const cards = [
-    { label: "Personal activo", value: activeMiners, detail: `${riskMiners.length} en revision`, target: "miners" as ViewKey, tone: riskMiners.length > 0 ? "warning" : "normal" },
+    { label: "Personal activo", value: activeMiners, detail: `${riskMiners.length} en revisión`, target: "miners" as ViewKey, tone: riskMiners.length > 0 ? "warning" : "normal" },
     { label: "Salud monitoreada", value: minersWithVitals.length, detail: `${avgHeartRate ?? "N/D"} bpm / ${avgSpo2 ?? "N/D"}% SpO2`, target: "miners" as ViewKey, tone: "normal" },
     { label: "Cobertura LoRa", value: `${coverage}%`, detail: `${onlineGateways}/${gateways.length} nodos online`, target: "gateways" as ViewKey, tone: coverage < 80 ? "warning" : "normal" },
     { label: "Alertas abiertas", value: openAlerts.length, detail: `${alerts.filter((alert) => alert.severity === "critical" && alert.status !== "resolved").length} criticas`, target: "alerts" as ViewKey, tone: openAlerts.length > 0 ? "critical" : "normal" }
@@ -1073,7 +1147,7 @@ function Miners({ miners, mines, filters, setFilters, canWrite, onSelectMiner, o
               <div className="min-w-[220px]">
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="font-semibold">{miner.fullName}</p>
-                  <span className={`rounded border px-2 py-0.5 text-xs font-semibold ${statusClass(miner.status)}`}>{miner.status}</span>
+                  <span className={`rounded border px-2 py-0.5 text-xs font-semibold ${statusClass(miner.status)}`}>{statusLabel(miner.status)}</span>
                   <span className={`rounded border px-2 py-0.5 text-xs font-semibold ${vitalClass(minerRisk(miner) >= 4 ? "critical" : minerRisk(miner) === 3 ? "warning" : "normal")}`}>
                     {riskLabel(minerRisk(miner))}
                   </span>
@@ -1093,7 +1167,7 @@ function Miners({ miners, mines, filters, setFilters, canWrite, onSelectMiner, o
                   unit="bpm"
                   level={heartLevel}
                   percent={vitalPercent(vitals?.heartRate, 40, 150)}
-                  hint={heartLevel === "normal" ? "Rango estable" : heartLevel === "warning" ? "Observacion" : heartLevel === "critical" ? "Critico" : "Sin datos"}
+                  hint={heartLevel === "normal" ? "Rango estable" : heartLevel === "warning" ? "Observación" : heartLevel === "critical" ? "Crítico" : "Sin datos"}
                 />
                 <VitalCard
                   label="Oxigenacion SpO2"
@@ -1101,7 +1175,7 @@ function Miners({ miners, mines, filters, setFilters, canWrite, onSelectMiner, o
                   unit="%"
                   level={oxygenLevel}
                   percent={vitalPercent(vitals?.spo2, 80, 100)}
-                  hint={oxygenLevel === "normal" ? "Saturacion normal" : oxygenLevel === "warning" ? "Baja moderada" : oxygenLevel === "critical" ? "Baja critica" : "Sin datos"}
+                  hint={oxygenLevel === "normal" ? "Saturación normal" : oxygenLevel === "warning" ? "Baja moderada" : oxygenLevel === "critical" ? "Baja crítica" : "Sin datos"}
                 />
               </div>
             </div>
@@ -1139,8 +1213,22 @@ function FilterBar({
   severities?: string[];
   placeholder?: string;
 }) {
+  const dirty = Boolean(filters.search) || filters.mine !== "all" || filters.status !== "all" || filters.type !== "all" || filters.severity !== "all";
   return (
-    <div className="mb-4 grid gap-3 rounded border border-[#d8dee4] bg-[#f8fafb] p-3 md:grid-cols-[1.5fr_1fr_1fr_1fr]">
+    <div className="mb-4 rounded border border-[#d8dee4] bg-[#f8fafb] p-3">
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#6b7a84]">Filtros</p>
+        {dirty ? (
+          <button
+            type="button"
+            onClick={() => setFilters({ ...filters, search: "", status: "all", mine: "all", type: "all", severity: "all" })}
+            className="text-xs font-semibold text-[#2f6f73]"
+          >
+            Limpiar
+          </button>
+        ) : null}
+      </div>
+      <div className="grid gap-3 md:grid-cols-[1.5fr_1fr_1fr_1fr]">
       <input
         className="rounded border border-[#c7d0d8] bg-white px-3 py-2 text-sm outline-none focus:border-[#2f6f73]"
         placeholder={placeholder}
@@ -1154,32 +1242,37 @@ function FilterBar({
         </select>
       ) : null}
       {statuses.length > 0 ? (
-        <select className="rounded border border-[#c7d0d8] bg-white px-3 py-2 text-sm" value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value })}>
+        <select className="rounded border border-[#c7d0d8] bg-white px-3 py-2 text-sm" value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value })} aria-label="Filtrar por estado">
           <option value="all">Todos los estados</option>
-          {statuses.map((status) => <option key={status} value={status}>{status}</option>)}
+          {statuses.map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}
         </select>
       ) : null}
       {types.length > 0 ? (
-        <select className="rounded border border-[#c7d0d8] bg-white px-3 py-2 text-sm" value={filters.type} onChange={(event) => setFilters({ ...filters, type: event.target.value })}>
+        <select className="rounded border border-[#c7d0d8] bg-white px-3 py-2 text-sm" value={filters.type} onChange={(event) => setFilters({ ...filters, type: event.target.value })} aria-label="Filtrar por tipo">
           <option value="all">Todos los tipos</option>
-          {types.map((type) => <option key={type} value={type}>{type}</option>)}
+          {types.map((type) => <option key={type} value={type}>{typeLabel(type)}</option>)}
         </select>
       ) : null}
       {severities.length > 0 ? (
-        <select className="rounded border border-[#c7d0d8] bg-white px-3 py-2 text-sm" value={filters.severity} onChange={(event) => setFilters({ ...filters, severity: event.target.value })}>
+        <select className="rounded border border-[#c7d0d8] bg-white px-3 py-2 text-sm" value={filters.severity} onChange={(event) => setFilters({ ...filters, severity: event.target.value })} aria-label="Filtrar por severidad">
           <option value="all">Toda severidad</option>
-          {severities.map((severity) => <option key={severity} value={severity}>{severity}</option>)}
+          {severities.map((severity) => <option key={severity} value={severity}>{severityLabel(severity)}</option>)}
         </select>
       ) : null}
+      </div>
     </div>
   );
 }
 
+function typeLabel(type: string) {
+  return deviceTypes.find(([value]) => value === type)?.[1] ?? type;
+}
+
 function statTone(label: string) {
   const text = label.toLowerCase();
-  if (text.includes("crit") || text.includes("emerg") || text.includes("offline")) return "#a54848";
-  if (text.includes("abiert") || text.includes("revis") || text.includes("riesgo") || text.includes("warning")) return "#b08a27";
-  if (text.includes("resuelt") || text.includes("activ") || text.includes("online") || text.includes("vital")) return "#3d7a4a";
+  if (text.includes("sin enlace") || text.includes("crit") || text.includes("emerg") || text.includes("offline")) return "#a54848";
+  if (text.includes("abiert") || text.includes("revis") || text.includes("riesgo") || text.includes("bater") || text.includes("warning")) return "#b08a27";
+  if (text.includes("resuelt") || text.includes("activ") || text.includes("línea") || text.includes("online") || text.includes("vital")) return "#3d7a4a";
   return "#2f6f73";
 }
 
@@ -1201,7 +1294,8 @@ function EmptyState() {
   return (
     <div className="rounded border border-dashed border-[#b7c2cc] bg-[#f8fafb] px-4 py-8 text-center text-sm text-[#52616b]">
       <span className="mg-diamond mb-3" aria-hidden="true" />
-      <p>No hay resultados con los filtros actuales.</p>
+      <p>Nada coincide con esta vista.</p>
+      <p className="mt-1 text-xs">Prueba otra mina o usa Limpiar en los filtros.</p>
     </div>
   );
 }
@@ -1275,7 +1369,7 @@ function Devices({ devices, mines, filters, setFilters, canWrite, onCreate, onBu
         {canWrite ? <button onClick={onBulk} className="rounded border border-[#2f6f73] px-4 py-2 text-sm font-semibold text-[#2f6f73]">Carga avanzada</button> : null}
         {canWrite ? <button onClick={onCreate} className="rounded bg-[#2f6f73] px-4 py-2 text-sm font-semibold text-white">Registrar dispositivo</button> : null}
       </div>
-      <MiniStats items={[["Resultados", filtered.length], ["Online", filtered.filter((device) => device.status === "online").length], ["Con minero", filtered.filter((device) => Boolean(device.minerId)).length], ["Bateria baja", filtered.filter((device) => (device.telemetry?.[0]?.battery ?? 100) < 25).length]]} />
+      <MiniStats items={[["Resultados", filtered.length], ["En línea", filtered.filter((device) => device.status === "online").length], ["Con minero", filtered.filter((device) => Boolean(device.minerId)).length], ["Batería baja", filtered.filter((device) => (device.telemetry?.[0]?.battery ?? 100) < 25).length]]} />
       <FilterBar filters={filters} setFilters={setFilters} mines={mines} statuses={uniqueValues(devices, (device) => device.status)} types={uniqueValues(devices, (device) => device.type)} placeholder="Buscar dispositivo, tipo o minero" />
       <div className={listPane}>
       {filtered.map((device) => {
@@ -1286,9 +1380,9 @@ function Devices({ devices, mines, filters, setFilters, canWrite, onCreate, onBu
           <div key={device.id} className="space-y-2">
             <Row
               title={device.code}
-              meta={`${device.type} - ${device.miner?.fullName ?? "Sin asignar"}`}
+              meta={`${typeLabel(device.type)} - ${device.miner?.fullName ?? "Sin asignar"}`}
               status={device.link === "offline" ? "offline" : device.status}
-              detail={`${device.zone ? `${device.zone.name} · hoja ${sheetOf(device.zone)} · ` : ""}Bateria ${telemetry?.battery ?? "N/D"}% - RSSI ${telemetry?.signalRssi ?? "N/D"} - BPM ${vitals?.heartRate ?? "N/D"} - (${typeof device.posX === "number" ? device.posX : location?.x?.toFixed?.(1) ?? "?"}, ${typeof device.posY === "number" ? device.posY : location?.y?.toFixed?.(1) ?? "?"})`}
+              detail={`${device.zone ? `${device.zone.name} · hoja ${sheetOf(device.zone)} · ` : ""}Batería ${telemetry?.battery ?? "N/D"}% - RSSI ${telemetry?.signalRssi ?? "N/D"} - BPM ${vitals?.heartRate ?? "N/D"} - (${typeof device.posX === "number" ? device.posX : location?.x?.toFixed?.(1) ?? "?"}, ${typeof device.posY === "number" ? device.posY : location?.y?.toFixed?.(1) ?? "?"})`}
             />
             {canWrite ? (
               <div className="flex justify-end">
@@ -1318,7 +1412,7 @@ function Gateways({ gateways, mines, filters, setFilters, canWrite, onCreate, on
       <div className="mb-4 flex justify-end">
         {canWrite ? <button onClick={onCreate} className="rounded bg-[#2f6f73] px-4 py-2 text-sm font-semibold text-white">Registrar nodo</button> : null}
       </div>
-      <MiniStats items={[["Resultados", filtered.length], ["Online", filtered.filter((gateway) => gateway.status === "online").length], ["Revision", filtered.filter((gateway) => gateway.status === "warning").length], ["Offline", filtered.filter((gateway) => gateway.status === "offline").length]]} />
+      <MiniStats items={[["Resultados", filtered.length], ["En línea", filtered.filter((gateway) => gateway.status === "online").length], ["Revisión", filtered.filter((gateway) => gateway.status === "warning").length], ["Sin enlace", filtered.filter((gateway) => gateway.status === "offline").length]]} />
       <FilterBar filters={filters} setFilters={setFilters} mines={mines} statuses={uniqueValues(gateways, (gateway) => gateway.status)} placeholder="Buscar nodo, codigo o mina" />
       <div className={listPane}>
       {filtered.map((gateway) => (
@@ -1910,10 +2004,18 @@ function Panel({ title, subtitle, children }: { title: string; subtitle: string;
 }
 
 function statusLabel(status: string) {
-  if (status === "open") return "Sin atender";
-  if (status === "acknowledged") return "Atendida";
-  if (status === "resolved") return "Cerrada";
-  return status;
+  const names: Record<string, string> = {
+    open: "Sin atender",
+    acknowledged: "Atendida",
+    resolved: "Cerrada",
+    active: "Activo",
+    inactive: "Inactivo",
+    warning: "En revisión",
+    emergency: "Emergencia",
+    online: "En línea",
+    offline: "Sin enlace"
+  };
+  return names[status] ?? status;
 }
 
 function Row({ title, meta, status, detail, severity }: { title: string; meta: string; status: string; detail: string; severity?: string }) {
