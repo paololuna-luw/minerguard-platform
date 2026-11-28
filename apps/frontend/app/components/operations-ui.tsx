@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { planOfMine, sheetLabels, type SheetIndex } from "@minerguard/shared";
 import { deviceTypeCode, minePrefix, nextSerial, sheetOf } from "./asset-codes";
-import { LineChart } from "./charts";
+import { BarChart, LineChart } from "./charts";
 
 const PlanPicker = dynamic(() => import("./operational-map").then((mod) => mod.PlanPicker), {
   ssr: false,
@@ -794,7 +794,7 @@ export function MineDesk({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 rounded border border-[#d8dee4] bg-white p-5 md:flex-row md:items-center md:justify-between">
+      <div className="mg-crest flex flex-col gap-3 rounded border border-[#d8dee4] bg-white p-5 md:flex-row md:items-center md:justify-between">
         <div>
           <h2 className="text-lg font-semibold">Operaciones mineras</h2>
           <p className="text-sm text-[#52616b]">Crea la mina, sus zonas y carga personal o dispositivos desde un CSV.</p>
@@ -1055,7 +1055,7 @@ export function ShiftReport({ data }: { data: any }) {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 rounded border border-[#d8dee4] bg-white p-5 md:flex-row md:items-center md:justify-between">
+      <div className="mg-crest flex flex-col gap-3 rounded border border-[#d8dee4] bg-white p-5 md:flex-row md:items-center md:justify-between">
         <div>
           <h2 className="text-lg font-semibold">Informe del momento</h2>
           <p className="text-sm text-[#52616b]">Se exportan {miners.length} mineros de {mine?.name ?? "todas las minas"}. El archivo lleva lo que estás viendo.</p>
@@ -1081,20 +1081,34 @@ export function ShiftReport({ data }: { data: any }) {
         <Stat label="Alertas vivas" value={openAlerts.length} />
         <Stat label="Dispositivos enlazados" value={linked} />
       </div>
-      <div className="rounded border border-[#d8dee4] bg-white p-5">
+      <div className="grid gap-4 lg:grid-cols-[0.8fr_1.2fr]">
+        <BarChart
+          title="Alertas vivas por severidad"
+          items={[
+            { label: "Críticas", value: openAlerts.filter((alert: any) => alert.severity === "critical").length, color: "#a54848" },
+            { label: "Altas", value: openAlerts.filter((alert: any) => alert.severity === "high").length, color: "#b08a27" },
+            { label: "Medias", value: openAlerts.filter((alert: any) => alert.severity === "medium").length, color: "#2f6f73" },
+            { label: "Bajas", value: openAlerts.filter((alert: any) => alert.severity === "low").length, color: "#8aa0a6" }
+          ]}
+        />
+        <div className="mg-crest rounded border border-[#d8dee4] bg-white p-5">
         <h3 className="font-semibold">Alertas que siguen abiertas</h3>
         <p className="mt-1 text-sm text-[#52616b]">Las críticas van primero, aunque ya estén atendidas. Las cerradas no entran en esta lista.</p>
         <div className="mt-3 divide-y divide-[#eef2f4]">
-          {openAlerts.slice(0, 12).map((alert: any) => (
+          {openAlerts.slice(0, 12).map((alert: any) => {
+            const mineName = (data.mines ?? []).find((item: any) => item.id === alert.mineId)?.name ?? "Sin mina";
+            return (
             <div key={alert.id} className={`flex flex-col gap-1 px-2 py-3 md:flex-row md:items-center md:justify-between ${alert.severity === "critical" ? "bg-[#fff6f6]" : alert.severity === "high" ? "bg-[#fffdf6]" : ""}`}>
               <div>
                 <p className="font-medium">{alert.message}</p>
-                <p className="text-xs text-[#52616b]">{alert.device?.miner?.fullName ?? "Sin minero"} · {alert.type} · {alert.status === "open" ? "sin atender" : "atendida"}</p>
+                <p className="text-xs text-[#52616b]">{mineName} · {alert.device?.miner?.fullName ?? "Sin minero"} · {alert.type} · {alert.status === "open" ? "sin atender" : "atendida"}</p>
               </div>
               <span className={`w-fit rounded border px-2 py-1 text-xs font-semibold uppercase ${severityChipClass(alert.severity)}`}>{severityLabel(alert.severity)}</span>
             </div>
-          ))}
+            );
+          })}
           {openAlerts.length === 0 ? <p className="py-4 text-sm text-[#52616b]">No hay alertas abiertas.</p> : null}
+        </div>
         </div>
       </div>
     </div>
@@ -1109,7 +1123,8 @@ function series(rows: any[] | undefined, key: string, fallback?: number | null) 
 
 function Stat({ label, value }: { label: string; value: string | number }) {
   return (
-    <div className="rounded border border-[#d8dee4] bg-[#f8fafb] px-4 py-3">
+    <div className="relative overflow-hidden rounded border border-[#d8dee4] bg-[#f8fafb] px-4 py-3">
+      <span className="absolute inset-y-0 left-0 w-1 bg-[#2f6f73]" aria-hidden="true" />
       <p className="text-xs uppercase tracking-[0.12em] text-[#6b7a84]">{label}</p>
       <p className="mt-1 text-2xl font-semibold">{value}</p>
     </div>

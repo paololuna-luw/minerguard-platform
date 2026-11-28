@@ -87,6 +87,30 @@ body {
   animation: soft-in 320ms ease both;
 }
 
+.mg-crest {
+  position: relative;
+  overflow: hidden;
+}
+
+.mg-crest::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #1f4d6e 0%, #2f6f73 46%, #8bbf9f 100%);
+  pointer-events: none;
+}
+
+.mg-diamond {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  background: #2f6f73;
+  transform: rotate(45deg);
+}
+
 button,
 a,
 select,

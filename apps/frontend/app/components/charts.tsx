@@ -34,7 +34,7 @@ export function LineChart({
       : "";
 
   return (
-    <article className="rounded border border-[#d8dee4] bg-white p-4">
+    <article className="mg-crest rounded border border-[#d8dee4] bg-white p-4">
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#6b7a84]">{title}</p>
@@ -65,28 +65,116 @@ export function LineChart({
 
 export function BarChart({
   title,
-  items
+  items,
+  onSelect
 }: {
   title: string;
   items: Array<{ label: string; value: number; color: string }>;
+  onSelect?: (label: string) => void;
 }) {
   const max = Math.max(...items.map((item) => item.value), 1);
 
   return (
-    <article className="rounded border border-[#d8dee4] bg-white p-4">
+    <article className="mg-crest rounded border border-[#d8dee4] bg-white p-4">
       <h3 className="text-sm font-semibold">{title}</h3>
       <div className="mt-4 space-y-3">
-        {items.map((item) => (
-          <div key={item.label}>
-            <div className="mb-1 flex items-center justify-between text-xs text-[#52616b]">
-              <span>{item.label}</span>
-              <span className="font-semibold text-[#172026]">{item.value}</span>
-            </div>
-            <div className="h-2 overflow-hidden rounded bg-[#eef2f4]">
-              <div className="h-full rounded" style={{ width: `${Math.max(item.value > 0 ? 4 : 0, (item.value / max) * 100)}%`, background: item.color }} />
-            </div>
-          </div>
-        ))}
+        {items.map((item) => {
+          const body = (
+            <>
+              <div className="mb-1 flex items-center justify-between text-xs text-[#52616b]">
+                <span>{item.label}</span>
+                <span className="font-semibold text-[#172026]">{item.value}</span>
+              </div>
+              <div className="h-2 overflow-hidden rounded bg-[#eef2f4]">
+                <div className="h-full rounded" style={{ width: `${Math.max(item.value > 0 ? 4 : 0, (item.value / max) * 100)}%`, background: item.color }} />
+              </div>
+            </>
+          );
+          if (!onSelect) return <div key={item.label}>{body}</div>;
+          return (
+            <button key={item.label} type="button" onClick={() => onSelect(item.label)} className="block w-full rounded text-left hover:bg-[#f3f7f8]">
+              {body}
+            </button>
+          );
+        })}
+      </div>
+    </article>
+  );
+}
+
+export function DonutChart({
+  title,
+  items,
+  onSelect
+}: {
+  title: string;
+  items: Array<{ key: string; label: string; value: number; color: string }>;
+  onSelect?: (key: string) => void;
+}) {
+  const total = items.reduce((sum, item) => sum + item.value, 0);
+  const radius = 46;
+  const circumference = 2 * Math.PI * radius;
+  let cursor = 0;
+  const slices = items.map((item) => {
+    const length = total === 0 ? 0 : (item.value / total) * circumference;
+    const slice = { ...item, length, offset: cursor };
+    cursor += length;
+    return slice;
+  });
+
+  return (
+    <article className="mg-crest rounded border border-[#d8dee4] bg-white p-4">
+      <h3 className="text-sm font-semibold">{title}</h3>
+      <div className="mt-4 flex items-center gap-4">
+        <svg viewBox="0 0 120 120" className="h-28 w-28 shrink-0" role="img" aria-label={title}>
+          <circle cx="60" cy="60" r={radius} fill="none" stroke="#eef2f4" strokeWidth="12" />
+          {slices.map((slice) =>
+            slice.length > 0 ? (
+              <circle
+                key={slice.key}
+                cx="60"
+                cy="60"
+                r={radius}
+                fill="none"
+                stroke={slice.color}
+                strokeWidth="12"
+                strokeDasharray={`${slice.length} ${circumference - slice.length}`}
+                strokeDashoffset={-slice.offset}
+                transform="rotate(-90 60 60)"
+              />
+            ) : null
+          )}
+          <text x="60" y="58" textAnchor="middle" fill="#172026" fontSize="18" fontWeight="700">
+            {total}
+          </text>
+          <text x="60" y="72" textAnchor="middle" fill="#6b7a84" fontSize="8">
+            alertas
+          </text>
+        </svg>
+        <div className="grid flex-1 gap-1">
+          {items.map((item) => {
+            const body = (
+              <>
+                <span className="h-2.5 w-2.5 rounded-full" style={{ background: item.color }} />
+                <span className="flex-1 text-left">{item.label}</span>
+                <span className="font-semibold text-[#172026]">{item.value}</span>
+              </>
+            );
+            const className = "flex items-center gap-2 rounded px-1 py-1 text-xs text-[#52616b]";
+            if (!onSelect) {
+              return (
+                <div key={item.key} className={className}>
+                  {body}
+                </div>
+              );
+            }
+            return (
+              <button key={item.key} type="button" onClick={() => onSelect(item.key)} className={`${className} hover:bg-[#f3f7f8]`}>
+                {body}
+              </button>
+            );
+          })}
+        </div>
       </div>
     </article>
   );

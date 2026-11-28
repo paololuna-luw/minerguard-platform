@@ -11,7 +11,7 @@ export default function HomePage() {
 
   return (
     <main className="network-bg grid min-h-screen place-items-center bg-[#f4f6f8] px-5 text-[#172026]">
-      <div className="rounded border border-[#d8dee4] bg-white p-6 text-center shadow-sm">
+      <div className="mg-crest rounded border border-[#d8dee4] bg-white p-6 text-center shadow-sm">
         <div className="flex justify-center">
           <BrandLogo />
         </div>

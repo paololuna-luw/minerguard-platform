@@ -6,7 +6,7 @@ import { planOfMine, sheetLabels, type SheetIndex } from "@minerguard/shared";
 import { sheetOf } from "../components/asset-codes";
 import type { OperationalPoint } from "../components/operational-map";
 import { BrandLogo } from "../components/BrandLogo";
-import { BarChart } from "../components/charts";
+import { BarChart, DonutChart } from "../components/charts";
 import {
   BulkImport,
   DeviceForm,
@@ -107,7 +107,8 @@ const fixedNodes: Record<string, { x: number; y: number }> = {
 
 function statusClass(status: string) {
   if (["active", "online", "resolved"].includes(status)) return "border-[#8bbf9f] bg-[#eef8f1] text-[#285b35]";
-  if (["warning", "open", "acknowledged"].includes(status)) return "border-[#d8ba6a] bg-[#fff8df] text-[#765600]";
+  if (status === "acknowledged") return "border-[#b7cfd2] bg-[#f3f7f8] text-[#24575a]";
+  if (["warning", "open"].includes(status)) return "border-[#d8ba6a] bg-[#fff8df] text-[#765600]";
   if (["emergency", "critical", "offline"].includes(status)) return "border-[#d59b9b] bg-[#fff1f1] text-[#8a2e2e]";
   return "border-[#c7d0d8] bg-[#f6f8f9] text-[#52616b]";
 }
@@ -614,7 +615,7 @@ export default function DashboardPage() {
   return (
     <main className="network-bg h-dvh bg-[#f4f6f8] text-[#172026]">
       <div className="flex h-full min-h-0 flex-col overflow-hidden">
-      <header className="z-[80] shrink-0 border-b border-[#d8dee4] bg-white">
+      <header className="mg-crest z-[80] shrink-0 border-b border-[#d8dee4] bg-white">
         <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-4 md:flex-row md:items-center md:justify-between">
           <div className="flex items-center gap-4">
             <BrandLogo />
@@ -698,11 +699,20 @@ export default function DashboardPage() {
             </div>
           </div>
         </div>
+        <div className="border-t border-[#eef2f4]">
+          <div className="mx-auto flex max-w-7xl gap-2 overflow-x-auto px-4 py-2">
+            <SignalPill label="Minas" value={String(mines.length)} />
+            <SignalPill label="Personal activo" value={String(data.summary.minersActive)} />
+            <SignalPill label="Nodos online" value={String(data.summary.gatewaysOnline)} />
+            <SignalPill label="Alertas vivas" value={String(data.summary.alertsOpen)} tone={data.summary.alertsOpen > 0 ? "warn" : "ok"} />
+            <SignalPill label="Críticas" value={String(data.alerts.filter((alert) => alert.severity === "critical" && alert.status !== "resolved").length)} tone="bad" />
+          </div>
+        </div>
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto lg:overflow-hidden">
       <div className="mx-auto grid w-full max-w-7xl gap-5 px-4 py-5 lg:h-full lg:grid-cols-[220px_1fr] lg:overflow-hidden">
-        <nav className="rounded border border-[#d8dee4] bg-white p-2 lg:min-h-0 lg:overflow-y-auto">
+        <nav className="mg-crest rounded border border-[#d8dee4] bg-white p-2 lg:min-h-0 lg:overflow-y-auto">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-1">
             {navGroups.map((group) => {
               const items = group.keys
@@ -965,7 +975,7 @@ function Overview({ data, mines, filters, setFilters, setView }: { data: Dashboa
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 rounded border border-[#d8dee4] bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mg-crest flex flex-col gap-3 rounded border border-[#d8dee4] bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#6b7a84]">Resumen</p>
           <h2 className="text-lg font-semibold">{scopeName}</h2>
@@ -1165,11 +1175,20 @@ function FilterBar({
   );
 }
 
+function statTone(label: string) {
+  const text = label.toLowerCase();
+  if (text.includes("crit") || text.includes("emerg") || text.includes("offline")) return "#a54848";
+  if (text.includes("abiert") || text.includes("revis") || text.includes("riesgo") || text.includes("warning")) return "#b08a27";
+  if (text.includes("resuelt") || text.includes("activ") || text.includes("online") || text.includes("vital")) return "#3d7a4a";
+  return "#2f6f73";
+}
+
 function MiniStats({ items }: { items: Array<[string, string | number]> }) {
   return (
     <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {items.map(([label, value]) => (
-        <div key={label} className="rounded border border-[#d8dee4] bg-white px-4 py-3">
+        <div key={label} className="relative overflow-hidden rounded border border-[#d8dee4] bg-white px-4 py-3">
+          <span className="absolute inset-y-0 left-0 w-1" style={{ background: statTone(label) }} aria-hidden="true" />
           <p className="text-xs uppercase tracking-[0.12em] text-[#6b7a84]">{label}</p>
           <p className="mt-1 text-xl font-semibold">{value}</p>
         </div>
@@ -1181,7 +1200,8 @@ function MiniStats({ items }: { items: Array<[string, string | number]> }) {
 function EmptyState() {
   return (
     <div className="rounded border border-dashed border-[#b7c2cc] bg-[#f8fafb] px-4 py-8 text-center text-sm text-[#52616b]">
-      No hay resultados con los filtros actuales.
+      <span className="mg-diamond mb-3" aria-hidden="true" />
+      <p>No hay resultados con los filtros actuales.</p>
     </div>
   );
 }
@@ -1313,40 +1333,186 @@ function Gateways({ gateways, mines, filters, setFilters, canWrite, onCreate, on
   );
 }
 
+const alertLanes = [
+  { id: "all", label: "Todas", status: "all", severity: "all" },
+  { id: "open", label: "Sin atender", status: "open", severity: "all" },
+  { id: "critical", label: "Críticas", status: "all", severity: "critical" },
+  { id: "acknowledged", label: "Atendidas", status: "acknowledged", severity: "all" },
+  { id: "resolved", label: "Cerradas", status: "resolved", severity: "all" }
+];
+
+const severityKeys: Record<string, string> = {
+  Críticas: "critical",
+  Altas: "high",
+  Medias: "medium",
+  Bajas: "low"
+};
+
+function ageLabel(value?: string) {
+  if (!value) return "";
+  const minutes = Math.floor((Date.now() - new Date(value).getTime()) / 60000);
+  if (!Number.isFinite(minutes) || minutes < 0) return "";
+  if (minutes < 1) return "ahora";
+  if (minutes < 60) return `hace ${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `hace ${hours} h`;
+  return `hace ${Math.floor(hours / 24)} d`;
+}
+
 function Alerts({ alerts, mines = [], compact = false, filters, setFilters, canOperate = false, onUpdate }: { alerts: any[]; mines?: any[]; compact?: boolean; filters?: any; setFilters?: (filters: any) => void; canOperate?: boolean; onUpdate?: (id: string, status: string) => void }) {
+  const [sort, setSort] = useState<"prioridad" | "recientes" | "mina">("mina");
+  const [kind, setKind] = useState("all");
   const scopeName = !filters || filters.mine === "all" ? "Todas las minas" : mineLabel(mines, filters.mine) || "Mina";
-  const filtered = prioritySort(filters
-    ? alerts.filter((alert) => {
+  const inMine = alerts.filter((alert) => !filters || filters.mine === "all" || alert.mineId === filters.mine);
+  const types = uniqueValues(inMine, (alert) => alert.type);
+  const activeKind = types.includes(kind) ? kind : "all";
+  const filtered = filters
+    ? inMine.filter((alert) => {
         const mineName = mineLabel(mines, alert.mineId);
         const text = `${alert.message} ${alert.type} ${alert.device?.code ?? ""} ${alert.device?.miner?.fullName ?? ""} ${mineName}`;
-        return matchesText(text, filters.search) && (filters.status === "all" || alert.status === filters.status) && (filters.severity === "all" || alert.severity === filters.severity) && (filters.mine === "all" || alert.mineId === filters.mine);
+        return matchesText(text, filters.search) && (filters.status === "all" || alert.status === filters.status) && (filters.severity === "all" || alert.severity === filters.severity) && (activeKind === "all" || alert.type === activeKind);
       })
-    : alerts, alertPriority);
+    : inMine;
+  const ordered = sort === "recientes"
+    ? [...filtered].sort((a, b) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime())
+    : sort === "mina"
+      ? [...filtered].sort((a, b) => mineRank(a.mineId, mines) - mineRank(b.mineId, mines) || mineLabel(mines, a.mineId).localeCompare(mineLabel(mines, b.mineId), "es") || alertPriority(b) - alertPriority(a))
+      : prioritySort(filtered, alertPriority);
+  const groups = new Map<string, any[]>();
+  if (sort === "mina") {
+    for (const alert of ordered) {
+      const name = mineLabel(mines, alert.mineId) || "Sin mina";
+      groups.set(name, [...(groups.get(name) ?? []), alert]);
+    }
+  }
+  const showGroups = groups.size > 1;
+
+  function renderAlert(alert: any) {
+    const when = ageLabel(alert.createdAt);
+    return (
+      <div key={alert.id} className="space-y-2">
+        <Row title={alert.message} meta={`${mineLabel(mines, alert.mineId) || "Sin mina"} · ${alert.type} - ${alert.device?.miner?.fullName ?? alert.device?.code ?? "Operacion"}`} status={alert.status} severity={alert.severity} detail={[when, alertStateLine(alert)].filter(Boolean).join(" · ")} />
+        {canOperate && onUpdate && alert.status !== "resolved" ? (
+          <div className="flex justify-end gap-2">
+            {alert.status === "open" ? <button onClick={() => onUpdate(alert.id, "acknowledged")} className="rounded border border-[#d8ba6a] px-3 py-1 text-xs font-semibold text-[#765600]">Atender</button> : null}
+            <button onClick={() => onUpdate(alert.id, "resolved")} className="rounded border border-[#8bbf9f] px-3 py-1 text-xs font-semibold text-[#285b35]">Cerrar</button>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
+  if (compact || !filters || !setFilters) {
+    const compactList = prioritySort(alerts, alertPriority);
+    return (
+      <Panel title="Alertas recientes" subtitle="Las críticas van primero.">
+        <div className={listPane}>
+          {compactList.map(renderAlert)}
+        </div>
+        {compactList.length === 0 ? <EmptyState /> : null}
+      </Panel>
+    );
+  }
+
+  const severityItems = [
+    { label: "Críticas", value: inMine.filter((alert) => alert.severity === "critical").length, color: "#a54848" },
+    { label: "Altas", value: inMine.filter((alert) => alert.severity === "high").length, color: "#b08a27" },
+    { label: "Medias", value: inMine.filter((alert) => alert.severity === "medium").length, color: "#2f6f73" },
+    { label: "Bajas", value: inMine.filter((alert) => alert.severity === "low").length, color: "#8aa0a6" }
+  ];
+  const mineItems = mines.map((mine, index) => ({
+    label: mine.name,
+    value: inMine.filter((alert) => alert.mineId === mine.id).length,
+    color: ["#1f4d6e", "#2f6f73", "#8a5a2b", "#6b4c7a"][index % 4]
+  }));
 
   return (
-    <Panel title={compact ? "Alertas recientes" : `Centro de alertas · ${scopeName}`} subtitle="Las críticas van primero. Dentro de la misma gravedad, la abierta va antes que la atendida. Las cerradas quedan al final.">
-      {!compact && filters && setFilters ? (
-        <>
-          <MiniStats items={[["Resultados", filtered.length], ["Abiertas", filtered.filter((alert) => alert.status === "open").length], ["Criticas", filtered.filter((alert) => alert.severity === "critical").length], ["Resueltas", filtered.filter((alert) => alert.status === "resolved").length]]} />
-          <FilterBar filters={filters} setFilters={setFilters} mines={mines} statuses={uniqueValues(alerts, (alert) => alert.status)} severities={uniqueValues(alerts, (alert) => alert.severity)} placeholder="Buscar alerta, dispositivo, minero o mina" />
-        </>
-      ) : null}
-      <div className={listPane}>
-        {filtered.map((alert) => (
-          <div key={alert.id} className="space-y-2">
-            <Row title={alert.message} meta={`${mineLabel(mines, alert.mineId) || "Sin mina"} · ${alert.type} - ${alert.device?.miner?.fullName ?? alert.device?.code ?? "Operacion"}`} status={alert.status} severity={alert.severity} detail={alertStateLine(alert)} />
-            {canOperate && onUpdate && alert.status !== "resolved" ? (
-              <div className="flex justify-end gap-2">
-                {alert.status === "open" ? <button onClick={() => onUpdate(alert.id, "acknowledged")} className="rounded border border-[#d8ba6a] px-3 py-1 text-xs font-semibold text-[#765600]">Atender</button> : null}
-                <button onClick={() => onUpdate(alert.id, "resolved")} className="rounded border border-[#8bbf9f] px-3 py-1 text-xs font-semibold text-[#285b35]">Cerrar</button>
-              </div>
-            ) : null}
-          </div>
+    <div className="space-y-4">
+      <div className="mg-crest flex flex-col gap-3 rounded border border-[#d8dee4] bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[#6b7a84]">
+            <span className="mg-diamond" aria-hidden="true" />
+            Centro de alertas
+          </p>
+          <h2 className="text-lg font-semibold">{scopeName}</h2>
+          <p className="text-sm text-[#52616b]">{filters.mine === "all" ? "Los gráficos juntan las minas. La lista respeta la búsqueda, el estado y el tipo." : "Los gráficos son de esta mina. La lista respeta la búsqueda, el estado y el tipo."}</p>
+        </div>
+        <label className="grid gap-1 text-xs font-semibold uppercase tracking-[0.12em] text-[#6b7a84]">
+          Orden
+          <select className="rounded border border-[#c7d0d8] bg-white px-3 py-2 text-sm font-normal normal-case tracking-normal text-[#172026]" value={sort} onChange={(event) => setSort(event.target.value as "prioridad" | "recientes" | "mina")} aria-label="Orden de las alertas">
+            <option value="mina">Por mina</option>
+            <option value="prioridad">Por gravedad</option>
+            <option value="recientes">Más nuevas primero</option>
+          </select>
+        </label>
+      </div>
+      <MiniStats items={[["Resultados", filtered.length], ["Sin atender", filtered.filter((alert) => alert.status === "open").length], ["Criticas", filtered.filter((alert) => alert.severity === "critical").length], ["Cerradas", filtered.filter((alert) => alert.status === "resolved").length]]} />
+      <div className="grid gap-4 lg:grid-cols-3">
+        <DonutChart
+          title="Por estado"
+          items={[
+            { key: "open", label: "Sin atender", value: inMine.filter((alert) => alert.status === "open").length, color: "#a54848" },
+            { key: "acknowledged", label: "Atendidas", value: inMine.filter((alert) => alert.status === "acknowledged").length, color: "#2f6f73" },
+            { key: "resolved", label: "Cerradas", value: inMine.filter((alert) => alert.status === "resolved").length, color: "#3d7a4a" }
+          ]}
+          onSelect={(status) => setFilters({ ...filters, status, severity: "all" })}
+        />
+        <BarChart title="Por severidad" items={severityItems} onSelect={(label) => setFilters({ ...filters, status: "all", severity: severityKeys[label] ?? "all" })} />
+        <BarChart
+          title="Por mina"
+          items={mineItems}
+          onSelect={(label) => {
+            const mine = mines.find((item) => item.name === label);
+            if (mine) setFilters({ ...filters, mine: mine.id });
+          }}
+        />
+      </div>
+      <p className="text-xs text-[#52616b]">Pulsa un estado, una severidad o una mina del gráfico para acotar la lista.</p>
+      <div className="flex flex-wrap gap-2">
+        {alertLanes.map((lane) => {
+          const active = filters.status === lane.status && filters.severity === lane.severity;
+          return (
+            <button key={lane.id} type="button" onClick={() => setFilters({ ...filters, status: lane.status, severity: lane.severity })} className={`rounded-full border px-3 py-1 text-xs font-semibold ${active ? "border-[#2f6f73] bg-[#e7f3f1] text-[#24575a]" : "border-[#d8dee4] bg-white text-[#52616b]"}`}>
+              {lane.label}
+            </button>
+          );
+        })}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => setKind("all")} className={`rounded-full border px-3 py-1 text-xs font-semibold ${activeKind === "all" ? "border-[#1f4d6e] bg-[#eef3f6] text-[#1f4d6e]" : "border-[#d8dee4] bg-white text-[#52616b]"}`}>
+          Todos los tipos
+        </button>
+        {types.map((type) => (
+          <button key={type} type="button" onClick={() => setKind(type)} className={`rounded-full border px-3 py-1 text-xs font-semibold ${activeKind === type ? "border-[#1f4d6e] bg-[#eef3f6] text-[#1f4d6e]" : "border-[#d8dee4] bg-white text-[#52616b]"}`}>
+            {type} · {inMine.filter((alert) => alert.type === type).length}
+          </button>
         ))}
       </div>
-      {filtered.length === 0 ? <EmptyState /> : null}
-    </Panel>
+      <FilterBar filters={filters} setFilters={setFilters} mines={mines} statuses={uniqueValues(alerts, (alert) => alert.status)} severities={uniqueValues(alerts, (alert) => alert.severity)} placeholder="Buscar alerta, dispositivo, minero o mina" />
+      <div className="mg-crest space-y-3 rounded border border-[#d8dee4] bg-white p-4">
+        {showGroups
+          ? [...groups.entries()].map(([name, items]) => (
+              <section key={name} className="space-y-3">
+                <div className="flex items-center justify-between gap-3 rounded bg-[#f8fafb] px-3 py-2">
+                  <p className="flex items-center gap-2 text-sm font-semibold">
+                    <span className="mg-diamond" aria-hidden="true" />
+                    {name}
+                  </p>
+                  <p className="text-xs text-[#52616b]">{items.length} en esta vista</p>
+                </div>
+                {items.map(renderAlert)}
+              </section>
+            ))
+          : ordered.map(renderAlert)}
+        {ordered.length === 0 ? <EmptyState /> : null}
+      </div>
+    </div>
   );
+}
+
+function mineRank(mineId: string | undefined, mines: any[]) {
+  const name = mineLabel(mines, mineId);
+  return /roble/i.test(name) ? 0 : 1;
 }
 
 function MineMap({
@@ -1388,7 +1554,7 @@ function MineMap({
   }
 
   return (
-    <div className="rounded border border-[#d8dee4] bg-white p-5">
+    <div className="mg-crest rounded border border-[#d8dee4] bg-white p-5">
       <div className="flex flex-col gap-2 border-b border-[#e5e9ed] pb-4 md:flex-row md:items-center md:justify-between">
         <div>
           <h2 className="text-lg font-semibold">Mapa operativo</h2>
@@ -1668,7 +1834,7 @@ function Settings({
 }) {
   return (
     <div className="grid gap-5 xl:grid-cols-[0.9fr_1.1fr]">
-      <div className="rounded border border-[#d8dee4] bg-white p-5">
+      <div className="mg-crest rounded border border-[#d8dee4] bg-white p-5">
         <h2 className="text-lg font-semibold">Perfil operativo</h2>
         <p className="text-sm text-[#52616b]">Informacion visible para la sesion actual.</p>
         <div className="mt-4 grid gap-3 text-sm">
@@ -1685,7 +1851,7 @@ function Settings({
         ) : null}
       </div>
 
-      <form onSubmit={changePassword} className="rounded border border-[#d8dee4] bg-white p-5">
+      <form onSubmit={changePassword} className="mg-crest rounded border border-[#d8dee4] bg-white p-5">
         <h2 className="text-lg font-semibold">Seguridad de cuenta</h2>
         <p className="text-sm text-[#52616b]">Cambia tu contrasena sin afectar los datos de operacion.</p>
         <div className="mt-4 grid gap-3">
@@ -1733,7 +1899,7 @@ function Settings({
 
 function Panel({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
   return (
-    <div className="rounded border border-[#d8dee4] bg-white p-5">
+    <div className="mg-crest rounded border border-[#d8dee4] bg-white p-5">
       <div className="border-b border-[#e5e9ed] pb-4">
         <h2 className="text-lg font-semibold">{title}</h2>
         <p className="text-sm text-[#52616b]">{subtitle}</p>
@@ -1741,6 +1907,13 @@ function Panel({ title, subtitle, children }: { title: string; subtitle: string;
       <div className="mt-4 space-y-3">{children}</div>
     </div>
   );
+}
+
+function statusLabel(status: string) {
+  if (status === "open") return "Sin atender";
+  if (status === "acknowledged") return "Atendida";
+  if (status === "resolved") return "Cerrada";
+  return status;
 }
 
 function Row({ title, meta, status, detail, severity }: { title: string; meta: string; status: string; detail: string; severity?: string }) {
@@ -1758,7 +1931,7 @@ function Row({ title, meta, status, detail, severity }: { title: string; meta: s
         </div>
         <div className="flex flex-row gap-2 md:flex-col md:items-end">
           {severity ? <span className={`w-fit rounded border px-3 py-1 text-xs font-semibold uppercase ${severityChipClass(severity)}`}>{severityLabel(severity)}</span> : null}
-          <span className={`w-fit rounded border px-3 py-1 text-xs font-semibold ${statusClass(status)}`}>{status}</span>
+          <span className={`w-fit rounded border px-3 py-1 text-xs font-semibold ${statusClass(status)}`}>{statusLabel(status)}</span>
         </div>
       </div>
     </article>
@@ -1771,6 +1944,17 @@ function Info({ label, value }: { label: string; value: string }) {
       <p className="text-xs uppercase tracking-[0.12em] text-[#6b7a84]">{label}</p>
       <p className="mt-1 font-medium">{value}</p>
     </div>
+  );
+}
+
+function SignalPill({ label, value, tone = "ok" }: { label: string; value: string; tone?: "ok" | "warn" | "bad" }) {
+  const dot = tone === "bad" ? "bg-[#a54848]" : tone === "warn" ? "bg-[#b08a27]" : "bg-[#3d7a4a]";
+  return (
+    <span className="inline-flex shrink-0 items-center gap-2 rounded-full border border-[#d8dee4] bg-[#f8fafb] px-3 py-1 text-xs text-[#52616b]">
+      <span className={`h-1.5 w-1.5 rounded-full ${dot}`} aria-hidden="true" />
+      <span className="uppercase tracking-[0.12em]">{label}</span>
+      <span className="font-semibold text-[#172026]">{value}</span>
+    </span>
   );
 }
 
