@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
+import { openAlertIfNeeded } from "./alert-writer";
 import { RealtimeGateway } from "../realtime/realtime.gateway";
 import { PrismaService } from "../prisma/prisma.service";
 
@@ -188,9 +189,8 @@ export class SimulationService {
       });
     }
 
-    if (alerts.length > 0) {
-      await this.prisma.alert.createMany({ data: alerts });
-      this.realtime.publishAlert({ alerts });
+    for (const alert of alerts) {
+      await openAlertIfNeeded(this.prisma, this.realtime, alert);
     }
   }
 }

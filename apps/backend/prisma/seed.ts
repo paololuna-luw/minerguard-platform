@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 import { createPasswordHash } from "../src/modules/auth/password";
+import { seedRoble } from "./seed-roble";
 
 const prisma = new PrismaClient();
 
@@ -565,6 +566,67 @@ async function main() {
         }
       ]
     });
+  }
+
+  await seedRoble(prisma);
+  await backfillHistory();
+}
+
+async function backfillHistory() {
+  const devices = await prisma.device.findMany();
+
+  for (const device of devices) {
+    const vitalCount = await prisma.vitalSignEvent.count({ where: { deviceId: device.id } });
+    if (vitalCount > 0 && vitalCount < 8) {
+      const latest = await prisma.vitalSignEvent.findFirst({
+        where: { deviceId: device.id },
+        orderBy: { receivedAt: "desc" }
+      });
+      const missing = 8 - vitalCount;
+      for (let index = missing; index >= 1; index -= 1) {
+        const heartRate = Math.max(48, Math.min(150, (latest?.heartRate ?? 78) + ((index % 5) - 2) * 4));
+        const spo2 = Math.max(88, Math.min(100, (latest?.spo2 ?? 97) + ((index % 3) - 1)));
+        await prisma.vitalSignEvent.create({
+          data: {
+            deviceId: device.id,
+            minerId: device.minerId,
+            heartRate,
+            spo2,
+            bodyTemperature: latest?.bodyTemperature ?? 36.6,
+            fallDetected: false,
+            accelX: 0.02,
+            accelY: 0.01,
+            accelZ: 0.98,
+            rawPayload: { source: "seed", sample: "history" },
+            receivedAt: new Date(Date.now() - index * 20 * 60 * 1000)
+          }
+        });
+      }
+    }
+
+    const telemetryCount = await prisma.telemetryEvent.count({ where: { deviceId: device.id } });
+    if (telemetryCount > 0 && telemetryCount < 8) {
+      const latest = await prisma.telemetryEvent.findFirst({
+        where: { deviceId: device.id },
+        orderBy: { receivedAt: "desc" }
+      });
+      const missing = 8 - telemetryCount;
+      for (let index = missing; index >= 1; index -= 1) {
+        await prisma.telemetryEvent.create({
+          data: {
+            mineId: device.mineId,
+            deviceId: device.id,
+            zoneId: latest?.zoneId,
+            battery: Math.max(5, (latest?.battery ?? 70) - (index % 4) * 3),
+            signalRssi: (latest?.signalRssi ?? -75) - (index % 3) * 2,
+            temperature: latest?.temperature,
+            gasLevel: latest?.gasLevel,
+            rawPayload: { source: "seed", sample: "history" },
+            receivedAt: new Date(Date.now() - index * 20 * 60 * 1000)
+          }
+        });
+      }
+    }
   }
 }
 

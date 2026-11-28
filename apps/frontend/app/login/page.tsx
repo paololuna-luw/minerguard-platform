@@ -29,8 +29,12 @@ export default function LoginPage() {
         body: JSON.stringify({ username, password })
       });
 
-      if (!response.ok) {
+      if (response.status === 401) {
         throw new Error("Credenciales invalidas");
+      }
+
+      if (!response.ok) {
+        throw new Error("El servicio local no pudo validar la sesion. La base de datos no esta disponible.");
       }
 
       const data = await response.json();

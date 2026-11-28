@@ -11,6 +11,7 @@ type CreateUserBody = {
   fullName?: string;
   email?: string;
   roles?: string[];
+  mineIds?: string[];
 };
 
 type UpdateRolesBody = {
@@ -43,6 +44,16 @@ export class UsersController {
               }
             }
           }
+        },
+        mines: {
+          select: {
+            mine: {
+              select: {
+                id: true,
+                name: true
+              }
+            }
+          }
         }
       },
       orderBy: { username: "asc" }
@@ -68,6 +79,7 @@ export class UsersController {
       };
     }
 
+    const mineLinks = await this.toMineLinks(body.mineIds ?? []);
     const user = await this.prisma.user.create({
       data: {
         username,
@@ -77,7 +89,8 @@ export class UsersController {
         mustChangePassword: true,
         roles: {
           create: await this.toRoleAssignments(body.roles?.length ? body.roles : ["viewer"])
-        }
+        },
+        ...(mineLinks.length > 0 ? { mines: { create: mineLinks } } : {})
       },
       select: {
         id: true,
@@ -116,6 +129,22 @@ export class UsersController {
     };
   }
 
+  @Patch(":id/mines")
+  async updateMines(@Param("id") id: string, @Body() body: { mineIds?: string[] }) {
+    const links = await this.toMineLinks(body.mineIds ?? []);
+    await this.prisma.userMine.deleteMany({ where: { userId: id } });
+    if (links.length > 0) {
+      await this.prisma.userMine.createMany({
+        data: links.map((link) => ({
+          userId: id,
+          mineId: link.mine.connect.id
+        }))
+      });
+    }
+
+    return { accepted: true };
+  }
+
   private async toRoleAssignments(roleNames: string[]) {
     const roles = await this.prisma.role.findMany({
       where: {
@@ -129,6 +158,24 @@ export class UsersController {
       role: {
         connect: {
           id: role.id
+        }
+      }
+    }));
+  }
+
+  private async toMineLinks(mineIds: string[]) {
+    if (mineIds.length === 0) {
+      return [];
+    }
+
+    const mines = await this.prisma.mine.findMany({
+      where: { id: { in: mineIds } }
+    });
+
+    return mines.map((mine) => ({
+      mine: {
+        connect: {
+          id: mine.id
         }
       }
     }));

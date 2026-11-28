@@ -75,7 +75,7 @@ body {
 @keyframes soft-in {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(10px);
   }
   to {
     opacity: 1;
@@ -84,7 +84,60 @@ body {
 }
 
 .soft-in {
-  animation: soft-in 180ms ease-out both;
+  animation: soft-in 320ms ease both;
+}
+
+button,
+a,
+select,
+input,
+textarea {
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.network-bg .rounded.border {
+  box-shadow: 0 10px 28px rgba(23, 32, 38, 0.045);
+}
+
+.operational-map.leaflet-container {
+  height: 560px;
+  width: 100%;
+  background: #e7eef0;
+  border-radius: 16px;
+  z-index: 0;
+}
+
+.operational-map .leaflet-control-zoom a {
+  border-radius: 10px;
+  color: #24575a;
+}
+
+.mg-popup strong {
+  display: block;
+  color: #172026;
+}
+
+.mg-popup p {
+  margin: 4px 0 0;
+  color: #52616b;
+}
+
+.mg-marker-live {
+  animation: marker-glow 1.8s ease-in-out infinite;
+}
+
+@keyframes marker-glow {
+  0%,
+  100% {
+    stroke-opacity: 1;
+  }
+  50% {
+    stroke-opacity: 0.35;
+  }
 }
 
 @keyframes network-grid-shift {
@@ -108,8 +161,15 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .interactive-network-canvas,
   .network-bg::before,
-  .network-bg::after {
+  .network-bg::after,
+  .soft-in,
+  .mg-marker-live {
     animation: none;
+  }
+
+  .interactive-network-canvas,
+  .network-bg::before,
+  .network-bg::after {
     display: none;
   }
 }

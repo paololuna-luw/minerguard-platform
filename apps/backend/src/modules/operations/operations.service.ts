@@ -5,9 +5,11 @@ import { PrismaService } from "../prisma/prisma.service";
 export class OperationsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async getDashboard() {
+  async getDashboard(scope: string[] | null = null) {
+    const byMine = scope ? { mineId: { in: scope } } : {};
     const [miners, devices, gateways, alerts, mines] = await Promise.all([
       this.prisma.miner.findMany({
+        where: byMine,
         include: {
           mine: true,
           devices: {
@@ -34,6 +36,7 @@ export class OperationsService {
         orderBy: { fullName: "asc" }
       }),
       this.prisma.device.findMany({
+        where: byMine,
         include: {
           mine: true,
           miner: true,
@@ -57,10 +60,12 @@ export class OperationsService {
         orderBy: { code: "asc" }
       }),
       this.prisma.gateway.findMany({
+        where: byMine,
         include: { mine: true },
         orderBy: { code: "asc" }
       }),
       this.prisma.alert.findMany({
+        where: byMine,
         include: {
           device: {
             include: { miner: true }
@@ -69,6 +74,7 @@ export class OperationsService {
         orderBy: { createdAt: "desc" }
       }),
       this.prisma.mine.findMany({
+        where: scope ? { id: { in: scope } } : {},
         include: {
           zones: true,
           gateways: true
@@ -82,18 +88,22 @@ export class OperationsService {
         minersActive: miners.filter((miner) => miner.status === "active").length,
         devicesLinked: devices.filter((device) => Boolean(device.minerId)).length,
         gatewaysOnline: gateways.filter((gateway) => gateway.status === "online").length,
-        alertsOpen: alerts.filter((alert) => alert.status === "open").length
+        alertsOpen: alerts.filter((alert) => alert.status === "open" || alert.status === "acknowledged").length
       },
-      miners,
-      devices,
+      miners: miners.map((miner) => ({
+        ...miner,
+        devices: miner.devices.map(decorateLink)
+      })),
+      devices: devices.map(decorateLink),
       gateways,
       alerts,
       mines
     };
   }
 
-  listMiners() {
+  listMiners(scope: string[] | null = null) {
     return this.prisma.miner.findMany({
+      where: scope ? { mineId: { in: scope } } : {},
       include: {
         mine: true,
         devices: {
@@ -109,8 +119,9 @@ export class OperationsService {
     });
   }
 
-  listDevices() {
+  listDevices(scope: string[] | null = null) {
     return this.prisma.device.findMany({
+      where: scope ? { mineId: { in: scope } } : {},
       include: {
         mine: true,
         miner: true,
@@ -123,15 +134,17 @@ export class OperationsService {
     });
   }
 
-  listGateways() {
+  listGateways(scope: string[] | null = null) {
     return this.prisma.gateway.findMany({
+      where: scope ? { mineId: { in: scope } } : {},
       include: { mine: true },
       orderBy: { code: "asc" }
     });
   }
 
-  listAlerts() {
+  listAlerts(scope: string[] | null = null) {
     return this.prisma.alert.findMany({
+      where: scope ? { mineId: { in: scope } } : {},
       include: {
         device: {
           include: {
@@ -143,8 +156,9 @@ export class OperationsService {
     });
   }
 
-  listMines() {
+  listMines(scope: string[] | null = null) {
     return this.prisma.mine.findMany({
+      where: scope ? { id: { in: scope } } : {},
       include: {
         zones: true,
         gateways: true,
@@ -154,4 +168,20 @@ export class OperationsService {
       orderBy: { name: "asc" }
     });
   }
+}
+
+function decorateLink<T extends { status: string; telemetry: Array<{ receivedAt: Date; rawPayload: unknown }> }>(device: T) {
+  const last = device.telemetry[0];
+  const payload = last?.rawPayload;
+  const source =
+    payload && typeof payload === "object" && "source" in payload
+      ? String((payload as { source?: unknown }).source ?? "")
+      : "";
+  const ageMs = last ? Date.now() - new Date(last.receivedAt).getTime() : Number.POSITIVE_INFINITY;
+  const stale = source !== "" && source !== "seed" && ageMs > 15 * 60 * 1000;
+
+  return {
+    ...device,
+    link: stale ? "offline" : "live"
+  };
 }

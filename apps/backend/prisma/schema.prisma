@@ -18,6 +18,19 @@ model Mine {
   miners    Miner[]
   devices   Device[]
   gateways  Gateway[]
+  userMines UserMine[]
+}
+
+model UserMine {
+  id        String   @id @default(uuid())
+  userId    String
+  mineId    String
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mine      Mine     @relation(fields: [mineId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, mineId])
 }
 
 model User {
@@ -33,6 +46,7 @@ model User {
 
   roles        UserRole[]
   sessions     AuthSession[]
+  mines        UserMine[]
 }
 
 model Role {
@@ -83,9 +97,14 @@ model Miner {
   id        String   @id @default(uuid())
   mineId    String
   fullName  String
-  document  String?
-  status    String   @default("inactive")
-  createdAt DateTime @default(now())
+  document         String?
+  status           String   @default("inactive")
+  phone            String?
+  emergencyContact String?
+  emergencyPhone   String?
+  jobTitle         String?
+  crew             String?
+  createdAt        DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   mine      Mine     @relation(fields: [mineId], references: [id])
@@ -98,6 +117,8 @@ model Gateway {
   code      String   @unique
   name      String
   status    String   @default("offline")
+  posX      Float?
+  posY      Float?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -146,10 +167,14 @@ model Alert {
   mineId      String
   type        String
   severity    String
-  message     String
-  status      String   @default("open")
-  createdAt   DateTime @default(now())
-  resolvedAt  DateTime?
+  message          String
+  status           String    @default("open")
+  note             String?
+  acknowledgedAt   DateTime?
+  acknowledgedById String?
+  resolvedById     String?
+  createdAt        DateTime  @default(now())
+  resolvedAt       DateTime?
 
   device      Device?  @relation(fields: [deviceId], references: [id])
 }
