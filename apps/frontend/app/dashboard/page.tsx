@@ -216,6 +216,20 @@ function orderMines(mines: any[]) {
   });
 }
 
+function shortMineName(name?: string) {
+  return String(name ?? "")
+    .replace(/^mina\s+/i, "")
+    .replace(/^socavon central\s+/i, "")
+    .trim();
+}
+
+function operationScope(mines: { name?: string }[]) {
+  if (mines.length === 0) return "LoRa y signos vitales";
+  if (mines.length === 1) return `LoRa y signos vitales · ${mines[0].name}`;
+  if (mines.length > 4) return `LoRa y signos vitales · ${mines.length} minas`;
+  return `LoRa y signos vitales · ${mines.map((mine) => shortMineName(mine.name)).filter(Boolean).join(" · ")}`;
+}
+
 const zonePalette = ["#1f4d6e", "#2f6f73", "#3d7a4a", "#8a5a2b", "#6b4c7a", "#a54848"];
 
 function zonesOnSheet(zones: any[]) {
@@ -597,7 +611,7 @@ export default function DashboardPage() {
             <BrandLogo />
             <div className="hidden border-l border-[#d8dee4] pl-4 sm:block">
               <p className="text-sm font-medium text-[#172026]">Centro de monitoreo operativo</p>
-              <p className="text-xs text-[#52616b]">LoRa y signos vitales · {selectedMine?.name ?? "sin mina principal"}</p>
+              <p className="text-xs text-[#52616b]">{operationScope(mines)}</p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-3 text-sm">
