@@ -1,33 +1,33 @@
-# Objetivo del Proyecto
+# Objetivo
 
-## Objetivo General
+## Para qué existe
 
-Desarrollar una plataforma de monitoreo para zonas mineras subterraneas que permita conocer el estado y la ultima ubicacion estimada de los mineros dentro del socavon, recibir telemetria de dispositivos, registrar eventos criticos y generar alertas operativas en tiempo real.
+MinerGuard es la consola de una compañía que opera una o varias minas subterráneas. Muestra el estado de las personas, la última zona estimada, la telemetría de los equipos y las alertas del turno.
 
 ## Problema
 
-En zonas mineras informales o con baja infraestructura de seguridad, las emergencias, accidentes y muertes pueden no quedar registradas oportunamente. La comunicacion dentro de socavones es compleja por la profundidad, humedad, geometria irregular y obstrucciones fisicas.
+Dentro del socavón la comunicación falla por profundidad, humedad, geometría y obstrucciones. Una emergencia puede tardar en quedar registrada. La plataforma guarda ese rastro y lo deja visible en la sala de control.
 
-MinerGuard busca crear una base tecnologica para mejorar trazabilidad, reaccion ante emergencias y registro historico de eventos.
+## Lo que el software ya cubre
 
-## Alcance Inicial
+- Consola web con resumen, personas, equipos, nodos, mapa, alertas e informe.
+- Una empresa con varias minas, y un filtro para ver una sola.
+- API central, usuarios con roles y sesiones.
+- PostgreSQL para minas, zonas, personas, dispositivos, nodos, telemetría y alertas.
+- Entrada de telemetría por MQTT y por HTTP.
+- Simulación de un dispositivo antes de tener hardware de campo.
+- Ubicación estimada por zona o por el nodo más cercano.
 
-- Dashboard web de monitoreo.
-- Backend central para telemetria y alertas.
-- Base de datos para minas, zonas, mineros, dispositivos y eventos.
-- Recepcion de mensajes MQTT.
-- Comunicacion en tiempo real hacia el dashboard.
-- Simulacion de dispositivos antes de integrar hardware real.
+## Lo que sigue fuera
 
-## Alcance Futuro
+- Firmware ESP32 y pruebas LoRa dentro de un socavón real.
+- Calibrar la ubicación con la propagación medida en campo.
+- Historial de turnos, geometría real de cada zona e historial de qué equipo llevó cada persona.
+- Auditoría, operación offline y sincronización cuando el servidor local queda aislado.
+- Instalación en un servidor industrial dentro de la mina.
 
-- Integracion con ESP32 y LoRa/LoRaWAN.
-- Nodos internos en puntos estrategicos del socavon.
-- Estimacion de ubicacion por zona o nodo cercano.
-- Alertas por boton SOS, bateria baja, gases, temperatura o perdida de senal.
-- Reportes historicos y auditoria.
-- Sincronizacion externa si el servidor local queda aislado.
+El detalle de lo hecho y lo pendiente está en [PROGRESO.md](PROGRESO.md) y [ROADMAP.md](ROADMAP.md).
 
-## Criterio Tecnico
+## Criterio de ubicación
 
-La primera version prioriza una arquitectura robusta y extensible. La ubicacion inicial debe tratarse como estimacion por zona, no como posicion exacta, hasta validar hardware y propagacion de senal dentro de minas reales.
+La posición es una estimación por zona o por el nodo que recibió la señal. No es un GPS exacto. Así se mantiene hasta medir el hardware en una mina real.

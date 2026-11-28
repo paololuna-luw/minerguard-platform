@@ -1,132 +1,75 @@
 # MinerGuard Platform
 
-MinerGuard is a real-time monitoring platform for underground mining operations. It ingests telemetry from devices carried by miners and installed on nodes and gateways, estimates each person's last known zone, raises alerts, and displays operational status on a live web dashboard.
+MinerGuard monitors underground mining operations. Devices report telemetry, the platform estimates each person's last known zone, opens alerts, and shows the shift on a web console.
 
-**Live demo:** [minerguard-platform-frontend.vercel.app](https://minerguard-platform-frontend.vercel.app)
+**Live site:** [minerguard-platform-frontend.vercel.app](https://minerguard-platform-frontend.vercel.app)  
+**API:** [minerguard-backend.onrender.com](https://minerguard-backend.onrender.com) · health at `/api/health`
 
-## Problem
+## What it does
 
-Underground mines are low-connectivity, high-risk environments where knowing a worker's last known location during an incident (gas leak, collapse, lost signal) can determine response time. MinerGuard is built to track that state continuously and surface it to a control room in real time, instead of relying on manual check-ins.
+- Tracks mines, people, wearables, and LoRa nodes for one company.
+- Estimates location by zone or nearest node.
+- Opens and follows operational alerts.
+- Lets an operator filter the whole console by mine.
 
-## Architecture
+## Repository
 
 ```txt
-apps/
-  frontend/      Next.js dashboard (real-time UI)
-  backend/       NestJS API, MQTT consumer, WebSocket gateway, Prisma ORM
-packages/
-  shared/        Shared TypeScript types and telemetry contracts
-  config/        Shared constants
-database/        Migrations, seeds, schema documentation
-infra/           Local service configuration (Docker)
-docs/            Functional and technical documentation
+apps/frontend     Next.js console
+apps/backend      NestJS API, MQTT consumer, Prisma
+packages/shared   Telemetry contract
+packages/config   MQTT topics and shared constants
+docs/             Product and operator docs (Spanish)
+infra/            Local Docker config
+database/schema   Pointer to the Prisma schema
 ```
 
-**Data flow:** IoT devices (miners, nodes, gateways) publish telemetry over **MQTT** → the NestJS backend consumes it, persists it through **Prisma/PostgreSQL**, and pushes live updates to the frontend over a **Socket.IO** WebSocket gateway → the Next.js dashboard renders miner status, zones, and alerts in real time.
+**Data path:** a device publishes MQTT or `POST /api/telemetry`. The API validates the shared contract and stores the event when the device is already registered. The console reads `GET /api/dashboard` every 3 seconds. Unity can also push a full simulated state to `POST /api/simulation/state`. The API publishes Socket.IO events on `/realtime`; the console does not subscribe to them yet.
 
 ### Stack
 
 | Layer | Technology |
 |---|---|
 | Frontend | Next.js 14, React 18, Tailwind CSS |
-| Backend | NestJS 10, Socket.IO, MQTT.js, Zod, class-validator |
-| Database | PostgreSQL + Prisma ORM |
-| Messaging | MQTT (Eclipse Mosquitto via Docker) |
-| Infra (dev) | Docker Compose |
-| Deployment | Render (backend), Vercel (frontend) |
+| Backend | NestJS 10, Prisma, Socket.IO, MQTT.js, Zod |
+| Database | PostgreSQL |
+| Messaging | Eclipse Mosquitto (local Docker) |
+| Deploy | Vercel (frontend), Render (API) |
 
-The codebase is an npm workspaces monorepo, so the frontend, backend, and shared packages are versioned and typed together.
+npm workspaces. Node.js 20 and npm 10.
 
-## Getting Started
+## Run locally
 
-### Requirements
-
-- Node.js 20+
-- npm 10+
-- Docker Desktop or Docker Engine with Docker Compose
-
-### 1. Install dependencies
+Requirements: Node.js 20, npm 10, Docker Desktop.
 
 ```bash
 npm install
-```
-
-### 2. Configure environment variables
-
-```bash
-cp .env.example .env
-```
-
-On Windows PowerShell:
-
-```powershell
-Copy-Item .env.example .env
-```
-
-See [.env.example](.env.example) for every variable used (database credentials, MQTT connection, API/WebSocket URLs, ports). Nothing sensitive is committed — `.env` is gitignored.
-
-### 3. Start local infrastructure
-
-```bash
 npm run infra:up
-```
-
-This starts, via Docker Compose:
-
-- PostgreSQL on `localhost:55432`
-- MQTT broker on `localhost:1883`
-- MQTT over WebSocket on `localhost:19001`
-
-### 4. Run the apps
-
-Backend:
-
-```bash
 npm run dev:backend
-```
-
-Frontend:
-
-```bash
 npm run dev:frontend
 ```
 
-Expected URLs:
+Console: `http://localhost:3000`  
+Health: `http://localhost:4000/api/health`
 
-- Frontend: `http://localhost:3000`
-- Backend health check: `http://localhost:4000/api/health`
+The full local sequence (env file, migrations, seed, phone on the same network) is in [docs/LEVANTAMIENTO.md](docs/LEVANTAMIENTO.md).
 
-### Other useful scripts
+| Script | What it does |
+|---|---|
+| `npm run dev:frontend` | Console on port 3000 |
+| `npm run dev:backend` | API on port 4000 |
+| `npm run infra:up` / `infra:down` / `infra:logs` | Postgres and Mosquitto |
+| `npm run build` | Shared packages, console, and API |
+| `npm run lint` / `npm run typecheck` | All workspaces |
 
-```bash
-npm run build          # build all workspaces
-npm run lint           # lint all workspaces
-npm run typecheck      # typecheck all workspaces
-npm run infra:down     # stop local infrastructure
-npm run infra:logs     # tail infra container logs
-```
+## Docs
 
-## Deployment
+Read them in order from [docs/README.md](docs/README.md).
 
-The backend is deployed to **Render** and the frontend to **Vercel**. Render build/start commands are exposed as root scripts (`render:backend:build`, `render:backend:start`) so the platform can build the shared packages, generate the Prisma client, run migrations, and start the API in one step. Full deployment notes: [docs/DESPLIEGUE_RENDER_BACKEND.md](docs/DESPLIEGUE_RENDER_BACKEND.md).
+## Deploy
 
-## Documentation
-
-- [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) — architecture decisions
-- [docs/BASE_DE_DATOS.md](docs/BASE_DE_DATOS.md) — database schema
-- [docs/COMUNICACION_IOT.md](docs/COMUNICACION_IOT.md) — IoT/MQTT communication contract
-- [docs/DASHBOARD.md](docs/DASHBOARD.md) — dashboard functional spec
-- [docs/SIMULACION_UNITY.md](docs/SIMULACION_UNITY.md) — Unity-based simulation notes
-- [docs/ROADMAP.md](docs/ROADMAP.md) / [docs/PROGRESO.md](docs/PROGRESO.md) — roadmap and progress tracking
-
-## Contributing
-
-1. Create a descriptive branch.
-2. Keep changes small and focused.
-3. Update `docs/PROGRESO.md` when a significant task is closed.
-4. Document architecture changes in `docs/ARQUITECTURA.md`.
-5. Add or update shared contracts in `packages/shared`.
+Render build and start commands, the live URLs, and the CORS origin are in [docs/DESPLIEGUE_RENDER_BACKEND.md](docs/DESPLIEGUE_RENDER_BACKEND.md).
 
 ## License
 
-Distributed under the [MIT License](LICENSE).
+[MIT](LICENSE).

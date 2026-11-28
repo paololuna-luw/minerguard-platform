@@ -1,17 +1,27 @@
-# Despliegue Backend en Render
+# Despliegue
 
-Esta guia deja el backend listo para Render sin cambiar el levantamiento local.
+La consola está en Vercel y la API en Render. Esta guía deja la API en Render sin cambiar el [levantamiento local](LEVANTAMIENTO.md).
 
-## Servicio
+## Publicado
 
-Crear un **Web Service** en Render conectado al repositorio.
+| Pieza | URL |
+|---|---|
+| Consola | https://minerguard-platform-frontend.vercel.app |
+| API | https://minerguard-backend.onrender.com |
+| Salud | https://minerguard-backend.onrender.com/api/health |
+
+En Vercel, `NEXT_PUBLIC_API_URL` apunta a `https://minerguard-backend.onrender.com`.
+
+## Servicio Render
+
+Web Service conectado al repositorio.
 
 ```txt
 Name: minerguard-backend
 Runtime: Node
-Region: la misma region de la base de datos
+Region: la misma región de la base de datos
 Branch: main
-Root Directory: dejar vacio
+Root Directory: vacío
 ```
 
 ## Comandos
@@ -24,30 +34,28 @@ Start Command:
 npm run render:backend:start
 ```
 
-## Variables de Entorno
+El build compila `packages/shared`, `packages/config`, genera el cliente Prisma y compila la API. El start aplica `prisma migrate deploy` y luego arranca el servidor. El start no corre el seed.
 
-Usar la URL interna de Render Postgres:
+## Variables
+
+Usar la URL interna de Render Postgres. No guardar esa URL en el repositorio.
 
 ```txt
 DATABASE_URL=<Internal Database URL>
 NODE_ENV=production
-FRONTEND_ORIGIN=<URL del frontend desplegado>
+FRONTEND_ORIGIN=https://minerguard-platform-frontend.vercel.app
 MQTT_URL=
 MQTT_USERNAME=
 MQTT_PASSWORD=
 ```
 
-Render define `PORT` automaticamente. Localmente se sigue usando `BACKEND_PORT=4000`.
+`FRONTEND_ORIGIN` acepta varios orígenes separados por comas. Ahí van la consola publicada y, en local, `http://localhost:3000`. Un origen nuevo (otro dominio de la consola, o el celular) entra en esta lista y la API se vuelve a desplegar. Si falta, el navegador bloquea el login.
 
-## Verificacion
+Render define `PORT`. En local se sigue usando `BACKEND_PORT=4000`.
 
-Cuando Render termine el deploy:
+## Verificación
 
-```txt
-https://TU_BACKEND.onrender.com/api/health
-```
-
-Debe responder:
+`GET /api/health` responde:
 
 ```json
 {
@@ -56,8 +64,4 @@ Debe responder:
 }
 ```
 
-## Notas
-
-- `render:backend:start` ejecuta `prisma migrate deploy` antes de iniciar el servidor.
-- No guardar `DATABASE_URL` real en archivos del repositorio.
-- El usuario inicial se crea con el seed, no con el start command.
+El usuario inicial no sale del start. En local se crea con el seed de [BASE_DE_DATOS.md](BASE_DE_DATOS.md).

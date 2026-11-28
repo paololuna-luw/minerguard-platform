@@ -1,32 +1,27 @@
 # Roadmap
 
-## V1 - Software Base
+La base de software descrita en [PROGRESO.md](PROGRESO.md) ya está: API, consola, modelo de datos, MQTT local, simulación, alertas, roles y gestión de minas, personas y equipos.
 
-- API principal.
-- Dashboard inicial.
-- Modelo de datos.
-- MQTT operativo.
-- Simulador de telemetria.
-- Alertas basicas.
+## Operación que todavía falta
 
-## V2 - Operacion Minera
+- Historial de turnos y cuadrillas.
+- Historial de qué dispositivo llevó cada persona, y la zona en la que está ahora como dato propio.
+- Geometría real de la zona, en lugar del plano esquemático.
+- Panel de incidentes con seguimiento más largo que atender y cerrar la alerta.
+- Serie histórica en la ficha, más allá del último evento.
 
-- Gestion completa de minas, zonas, mineros y dispositivos.
-- Historial de turnos.
-- Panel de incidentes.
-- Reportes exportables.
-
-## V3 - Hardware
+## Hardware
 
 - Firmware ESP32.
-- Integracion LoRa.
-- Pruebas con nodos reales.
-- Calibracion de ubicacion por zona.
+- Integración LoRa en nodos reales.
+- Pruebas de alcance dentro del socavón.
+- Calibrar la ubicación por zona con esas medidas.
 
-## V4 - Robustez
+## Robustez
 
-- Autenticacion y roles.
-- Auditoria.
-- Modo offline local.
-- Sincronizacion remota.
-- Despliegue en servidor local industrial.
+- Registro de auditoría.
+- Consola usable cuando la red externa se cae.
+- Sincronización al volver el enlace.
+- Instalación en un servidor local de la mina.
+
+TimescaleDB se evalúa solo si el volumen de telemetría lo pide. La autenticación y los cuatro roles ya existen; no forman parte de este tramo.

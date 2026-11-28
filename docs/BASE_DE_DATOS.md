@@ -1,63 +1,67 @@
-# Base de Datos
+# Base de datos
 
-## Motor
+PostgreSQL es la base principal. Prisma es el ORM de `apps/backend`.
 
-PostgreSQL es la base de datos principal. Prisma se usa como ORM desde el backend.
-
-## Entidades Iniciales
-
-- `Mine`: unidad minera.
-- `Zone`: zonas internas del socavon.
-- `Miner`: persona monitoreada.
-- `Device`: dispositivo asignable a un minero.
-- `Gateway`: receptor o nodo de comunicacion.
-- `TelemetryEvent`: evento de telemetria recibido.
-- `Alert`: alerta operacional.
-- `User`: usuario interno del sistema.
-- `Role`: rol operativo o administrativo.
-- `UserRole`: asignacion entre usuario y rol.
-- `AuthSession`: sesion activa de autenticacion.
-- `VitalSignEvent`: eventos de signos vitales del wearable.
-- `LocationEvent`: coordenadas 2D/3D simuladas o estimadas.
-- `NodeSignalEvent`: senal reportada contra nodos LoRa.
-
-## Autenticacion Inicial
-
-El sistema crea por seed un usuario inicial para desarrollo:
-
-```txt
-usuario: admin
-contrasena: admin
-rol: admin
-```
-
-Este usuario queda marcado con `mustChangePassword = true`, porque en produccion debe forzarse el cambio de contrasena antes de operar.
-
-Roles iniciales:
-
-- `admin`: acceso total a configuracion, usuarios, roles, dispositivos y monitoreo.
-- `editor`: gestion operativa de minas, mineros, dispositivos, gateways y alertas.
-- `operator`: atiende alertas, revisa estado en tiempo real y registra seguimiento operativo.
-- `viewer`: acceso de solo lectura al dashboard, telemetria, ubicaciones y alertas.
-
-La autenticacion usa sesiones internas en base de datos mediante `AuthSession`. El token entregado al frontend no se guarda en claro; se almacena como hash SHA-256.
-
-## Esquema
-
-El archivo fuente es:
+## Dónde está el modelo
 
 ```txt
 apps/backend/prisma/schema.prisma
 ```
 
+`database/schema` no duplica el modelo. Queda para un diagrama el día que haga falta.
+
+## Entidades
+
+- `Organization`: nombre de la empresa. Un solo registro, id `default`.
+- `Mine`: unidad minera.
+- `Zone`: zona interna del socavón.
+- `Miner`: persona monitoreada.
+- `Device`: equipo asignable a un minero.
+- `Gateway`: nodo o receptor.
+- `User`, `Role`, `UserRole`: cuenta y roles.
+- `UserMine`: minas que un usuario puede ver. Vacío significa todas, salvo que el rol ya sea admin.
+- `AuthSession`: sesión. El token del navegador se guarda como hash SHA-256.
+- `TelemetryEvent`: telemetría aceptada.
+- `VitalSignEvent`, `LocationEvent`, `NodeSignalEvent`: los escribe la simulación.
+- `Alert`: alerta operacional, con `mineId`, tipo, severidad, estado y nota.
+
+## Roles
+
+El seed de desarrollo crea:
+
+```txt
+usuario: admin
+contraseña: admin
+rol: admin
+mustChangePassword: true
+```
+
+Sirve para el entorno local. El arranque de Render no ejecuta el seed.
+
+| Rol | Alcance |
+|---|---|
+| admin | Configuración, usuarios, equipos y monitoreo de todas las minas |
+| editor | Minas, personas, dispositivos, nodos, alertas y nombre de la empresa |
+| operator | Atiende y cierra alertas. Lee el turno |
+| viewer | Solo lectura |
+
 ## Migraciones
 
-Las migraciones se generaran desde Prisma:
+Ya viven en `apps/backend/prisma/migrations`.
+
+Local:
 
 ```bash
 npm run prisma:migrate --workspace=@minerguard/backend
+npm run prisma:seed --workspace=@minerguard/backend
 ```
 
-## Futuro
+Producción, dentro del start de Render:
 
-Si el volumen de telemetria es alto, evaluar TimescaleDB para series de tiempo.
+```bash
+npm run prisma:migrate:deploy --workspace=@minerguard/backend
+```
+
+## Después
+
+Si el volumen de telemetría crece, evaluar TimescaleDB para series de tiempo. Hoy PostgreSQL guarda los eventos.

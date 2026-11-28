@@ -1,59 +1,66 @@
 # Arquitectura
 
-## Vista General
+## Recorrido de un dato
 
 ```txt
 Dispositivo del minero
-  ESP32 / sensores / boton SOS
+  wearable, sensor o simulador
         |
-        | LoRa, BLE, UWB o enlace definido por pruebas
+        | LoRa, BLE, UWB, HTTP o simulación
         v
-Nodos internos / gateways
+Nodo / gateway
         |
-        | MQTT / HTTP
+        | MQTT  mines/{mineId}/devices/{deviceId}/telemetry
+        | HTTP  POST /api/telemetry
+        | HTTP  POST /api/simulation/state
         v
-Backend NestJS
+API NestJS
         |
         +--> PostgreSQL
-        +--> WebSocket
+        +--> Socket.IO  /realtime
+        |
         v
-Dashboard Next.js
+Consola Next.js
+  GET /api/dashboard cada 3 segundos
 ```
 
-## Componentes
+El dispositivo no habla con la consola. Publica a la API o al broker. La API valida, guarda y reparte.
 
-### Frontend
+## Piezas
 
-Aplicacion Next.js ubicada en `apps/frontend`. Su responsabilidad es mostrar estado operativo, mapa del socavon, mineros activos, dispositivos, alertas e historial.
+### Consola
 
-### Backend
+`apps/frontend`. Muestra el turno, el mapa, las personas, los equipos, los nodos y las alertas. Pide `GET /api/dashboard` cada 3 segundos.
 
-Aplicacion NestJS ubicada en `apps/backend`. Sus responsabilidades iniciales son:
+### API
 
-- Exponer API REST.
-- Consumir telemetria por MQTT.
-- Emitir eventos en tiempo real por WebSocket.
-- Validar contratos de datos.
-- Persistir informacion en PostgreSQL.
+`apps/backend`. Expone la API REST, consume MQTT, valida el contrato de `packages/shared`, persiste en PostgreSQL y emite por Socket.IO:
 
-### Base de Datos
+- `telemetry.received`
+- `alert.received`
+- `simulation.state.updated`
 
-PostgreSQL guarda entidades operativas y eventos:
+El cliente de la consola todavía no abre ese socket. El canal queda listo para cuando el sondeo deje de alcanzar.
 
-- minas
-- zonas
-- mineros
-- dispositivos
-- gateways
-- telemetria
-- alertas
+### Datos
 
-Si la telemetria crece mucho, se evaluara TimescaleDB.
+PostgreSQL guarda la empresa, las minas, las zonas, las personas, los dispositivos, los nodos, la telemetría, las alertas y las sesiones. El modelo está en [BASE_DE_DATOS.md](BASE_DE_DATOS.md).
 
-### MQTT
+### Mensajería
 
-Mosquitto se usa como broker local. El backend se suscribe a topicos de telemetria y alertas.
+Mosquitto es el broker local. La API se suscribe a:
 
-## Principio de Diseno
+```txt
+mines/+/devices/+/telemetry
+mines/+/alerts/+
+```
 
-Los dispositivos no deben depender directamente del dashboard. Deben publicar mensajes a una capa de comunicacion estable; el backend interpreta, valida, guarda y distribuye la informacion.
+Los tópicos salen de `packages/config`. Un mensaje MQTT o HTTP se guarda si el dispositivo ya está registrado. Si no existe, la API lo rechaza y no escribe nada.
+
+### Identidad
+
+La empresa es un solo registro (`Organization`). Cada usuario tiene roles y, si hace falta, minas asignadas (`UserMine`). El administrador, y quien no tiene minas ligadas, ve toda la compañía. Quien tiene minas ligadas ve solo esas.
+
+## Contratos
+
+El mensaje de telemetría está en `packages/shared`. Ahí se cambia el contrato, y la API lo usa para aceptar o rechazar el payload. El detalle del mensaje está en [COMUNICACION_IOT.md](COMUNICACION_IOT.md).

@@ -1,6 +1,6 @@
-# Simulacion Unity
+# Simulación Unity
 
-MinerGuard queda preparado para recibir estados simulados desde Unity por HTTP.
+Unity empuja el estado de un dispositivo que ya existe en MinerGuard.
 
 ## Endpoint
 
@@ -8,68 +8,50 @@ MinerGuard queda preparado para recibir estados simulados desde Unity por HTTP.
 POST http://localhost:4000/api/simulation/state
 ```
 
-Desde otro equipo/celular en la misma red:
+Desde otro equipo en la misma red: `POST http://IP_DEL_COMPUTADOR:4000/api/simulation/state`.
 
-```txt
-POST http://IP_DEL_COMPUTADOR:4000/api/simulation/state
-```
+Este POST no pide sesión. `GET /api/simulation/state` sí pide sesión.
 
 ## Payload
 
 ```json
 {
   "deviceCode": "HELMET-001",
-  "position": {
-    "x": 61.4,
-    "y": 38.2,
-    "z": 0
-  },
+  "position": { "x": 61.4, "y": 38.2, "z": 0 },
   "nearestNodeCode": "GW-NORTE-002",
   "confidence": 0.84,
-  "vitals": {
-    "heartRate": 86,
-    "spo2": 98,
-    "bodyTemperature": 36.7
-  },
-  "motion": {
-    "fallDetected": false,
-    "accelX": 0.02,
-    "accelY": 0.01,
-    "accelZ": 0.98
-  },
+  "vitals": { "heartRate": 86, "spo2": 98, "bodyTemperature": 36.7 },
+  "motion": { "fallDetected": false, "accelX": 0.02, "accelY": 0.01, "accelZ": 0.98 },
   "battery": 79,
   "signalRssi": -69,
   "snr": 8.2
 }
 ```
 
-## Campos Principales
+- `deviceCode`: código de un dispositivo ya cargado.
+- `position`: coordenadas del plano o de la simulación.
+- `nearestNodeCode`: nodo que recibió la señal.
+- `confidence`: de 0 a 1.
+- `vitals`: frecuencia, SpO2 y temperatura corporal.
+- `motion.fallDetected`: caída.
+- `battery` y `signalRssi`: batería y señal.
 
-- `deviceCode`: codigo del dispositivo existente en MinerGuard.
-- `position.x/y`: coordenadas 2D del mapa/simulacion.
-- `nearestNodeCode`: nodo LoRa mas cercano o nodo que recibio la senal.
-- `confidence`: confianza de ubicacion entre `0` y `1`.
-- `vitals.heartRate`: frecuencia cardiaca.
-- `vitals.spo2`: oxigenacion de sangre.
-- `motion.fallDetected`: caida detectada.
-- `battery`: bateria del wearable.
-- `signalRssi`: fuerza de senal LoRa.
-- `snr`: relacion senal/ruido.
+## Qué escribe
 
-## Efectos en la Plataforma
-
-Cada envio crea registros en:
+Cada envío aceptado crea:
 
 - `TelemetryEvent`
 - `VitalSignEvent`
 - `LocationEvent`
 - `NodeSignalEvent`
 
-Tambien puede generar alertas automaticas:
+Y puede abrir alerta:
 
-- SpO2 baja.
-- Frecuencia cardiaca alta.
-- Caida detectada.
-- Bateria baja.
+| Condición | Tipo | Severidad |
+|---|---|---|
+| SpO2 menor que 92 | `spo2_low` | critical |
+| Frecuencia mayor que 130 | `heart_rate_high` | high |
+| `fallDetected` | `fall_detected` | critical |
+| Batería menor que 20 | `battery_low` | medium |
 
-El dashboard refresca datos cada 3 segundos y refleja el movimiento en el mapa operativo.
+Si ya hay una alerta abierta o atendida de ese tipo en ese dispositivo, no se crea otra. La consola refleja el cambio en el siguiente ciclo de 3 segundos y mueve el punto en el mapa.

@@ -1,86 +1,73 @@
-# Levantamiento Local
+# Levantamiento local
 
-## 1. Instalar Dependencias
+Node.js 20, npm 10 y Docker Desktop.
+
+## 1. Dependencias
 
 ```bash
 npm install
 ```
 
-## 2. Variables de Entorno
+## 2. Entorno
 
 ```bash
 cp .env.example .env
 ```
 
-En Windows PowerShell:
+En PowerShell:
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-## 3. Levantar Infraestructura
+`.env.example` trae Postgres en `localhost:55432`, MQTT en `1883`, MQTT WebSocket en `19001`, API en `4000` y consola en `3000`. `.env` no se versiona.
+
+## 3. Infraestructura
 
 ```bash
 npm run infra:up
 ```
 
-Ver logs:
+Logs: `npm run infra:logs`.  
+Apagar: `npm run infra:down`. Eso detiene los contenedores y conserva el volumen de Postgres.
 
-```bash
-npm run infra:logs
-```
+## 4. Base de datos
 
-Apagar:
-
-```bash
-npm run infra:down
-```
-
-## 4. Preparar Base de Datos
-
-Cuando las dependencias esten instaladas:
+Con Docker arriba:
 
 ```bash
 npm run prisma:generate --workspace=@minerguard/backend
 npm run prisma:migrate --workspace=@minerguard/backend
+npm run prisma:seed --workspace=@minerguard/backend
 ```
 
-## 5. Ejecutar Backend
+`prisma:migrate` es para desarrollo (`prisma migrate dev`). En Render se usa `prisma migrate deploy`, documentado en [DESPLIEGUE_RENDER_BACKEND.md](DESPLIEGUE_RENDER_BACKEND.md).
+
+El usuario de desarrollo y los roles salen del seed. Credenciales y alcance en [BASE_DE_DATOS.md](BASE_DE_DATOS.md).
+
+## 5. API
 
 ```bash
 npm run dev:backend
 ```
 
-Verificar:
+Salud: `http://localhost:4000/api/health`.
 
-```txt
-http://localhost:4000/api/health
-```
+El proceso de desarrollo arranca con `ts-node` y no se recarga solo. Tras cambiar la API hay que volver a lanzar este comando.
 
-PostgreSQL queda expuesto por defecto en `localhost:55432` para evitar conflictos con otras bases locales.
-MQTT WebSocket queda expuesto en `localhost:19001`.
-
-## 6. Ejecutar Frontend
+## 6. Consola
 
 ```bash
 npm run dev:frontend
 ```
 
-Abrir:
+Abrir `http://localhost:3000`.
 
-```txt
-http://localhost:3000
-```
+## Celular en la misma red
 
-## Acceso desde Celular en la Misma Red
+La consola y la API escuchan en `0.0.0.0` durante el desarrollo.
 
-El frontend y backend escuchan en `0.0.0.0` durante desarrollo.
+1. Anota la IP local del computador.
+2. En el celular abre `http://IP_DEL_COMPUTADOR:3000/login`.
 
-1. Busca la IP local del computador.
-2. Desde el celular abre:
-
-```txt
-http://IP_DEL_COMPUTADOR:3000/login
-```
-
-El frontend usara automaticamente `http://IP_DEL_COMPUTADOR:4000` para llamar al backend cuando no exista `NEXT_PUBLIC_API_URL`.
+Si `NEXT_PUBLIC_API_URL` no está definido, la consola llama a `http://IP_DEL_COMPUTADOR:4000`. Con el `.env.example` esa variable apunta a `http://localhost:4000`, así que en el celular hay que quitarla o poner la IP del computador. El origen del celular también tiene que estar en `FRONTEND_ORIGIN` de la API, separado por comas, o el navegador bloquea el login.
