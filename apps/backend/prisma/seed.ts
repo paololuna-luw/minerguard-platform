@@ -1,5 +1,8 @@
 import { PrismaClient } from "@prisma/client";
 import { createPasswordHash } from "../src/modules/auth/password";
+import { fillRobleReadings } from "./fill-roble-readings";
+import { normalizeFalseCriticals } from "./normalize-criticals";
+import { seedLevels } from "./seed-levels";
 import { seedRoble } from "./seed-roble";
 
 const prisma = new PrismaClient();
@@ -570,6 +573,9 @@ async function main() {
 
   await seedRoble(prisma);
   await backfillHistory();
+  await seedLevels(prisma);
+  await fillRobleReadings(prisma);
+  await normalizeFalseCriticals(prisma);
 }
 
 async function backfillHistory() {

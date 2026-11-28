@@ -83,14 +83,19 @@ model AuthSession {
 }
 
 model Zone {
-  id        String   @id @default(uuid())
-  mineId    String
-  name      String
-  level     String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id         String   @id @default(uuid())
+  mineId     String
+  name       String
+  level      String?
+  sheetIndex Int      @default(1)
+  anchorX    Float?
+  anchorY    Float?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
-  mine      Mine     @relation(fields: [mineId], references: [id])
+  mine     Mine      @relation(fields: [mineId], references: [id])
+  gateways Gateway[]
+  devices  Device[]
 }
 
 model Miner {
@@ -119,12 +124,16 @@ model Gateway {
   status    String   @default("offline")
   posX      Float?
   posY      Float?
+  zoneId    String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  mine      Mine     @relation(fields: [mineId], references: [id])
-  locations LocationEvent[]
+  mine        Mine              @relation(fields: [mineId], references: [id])
+  zone        Zone?             @relation(fields: [zoneId], references: [id], onDelete: SetNull)
+  locations   LocationEvent[]
   nodeSignals NodeSignalEvent[]
+
+  @@index([zoneId])
 }
 
 model Device {
@@ -134,16 +143,22 @@ model Device {
   code      String   @unique
   type      String
   status    String   @default("offline")
+  zoneId    String?
+  posX      Float?
+  posY      Float?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   mine      Mine     @relation(fields: [mineId], references: [id])
   miner     Miner?   @relation(fields: [minerId], references: [id])
+  zone      Zone?    @relation(fields: [zoneId], references: [id], onDelete: SetNull)
   telemetry TelemetryEvent[]
   alerts    Alert[]
   vitalSigns VitalSignEvent[]
   locations LocationEvent[]
   nodeSignals NodeSignalEvent[]
+
+  @@index([zoneId])
 }
 
 model TelemetryEvent {

@@ -75,24 +75,35 @@ export class ManagementService {
     return { deleted: true };
   }
 
-  async createZone(mineId: string, input: { name?: string; level?: string }, scope: string[] | null) {
+  async createZone(mineId: string, input: ZoneInput, scope: string[] | null) {
     await this.requireMine(mineId, scope);
+    const sheetIndex = input.sheetIndex === undefined || input.sheetIndex === "" || input.sheetIndex === null
+      ? 1
+      : parseSheet(input.sheetIndex);
     return this.prisma.zone.create({
       data: {
         mineId,
         name: requiredText(input.name, "El nombre de la zona es obligatorio"),
-        level: clean(input.level)
+        level: clean(input.level) ?? `Nivel ${sheetIndex}`,
+        sheetIndex,
+        anchorX: optionalCoord(input.anchorX),
+        anchorY: optionalCoord(input.anchorY)
       }
     });
   }
 
-  async updateZone(id: string, input: { name?: string; level?: string }, scope: string[] | null) {
+  async updateZone(id: string, input: ZoneInput, scope: string[] | null) {
     const zone = await this.requireZone(id, scope);
     return this.prisma.zone.update({
       where: { id: zone.id },
       data: {
         name: input.name ? requiredText(input.name, "El nombre de la zona es obligatorio") : undefined,
-        level: input.level === undefined ? undefined : clean(input.level)
+        level: input.level === undefined ? undefined : clean(input.level),
+        sheetIndex: input.sheetIndex === undefined || input.sheetIndex === "" || input.sheetIndex === null
+          ? undefined
+          : parseSheet(input.sheetIndex),
+        anchorX: input.anchorX === undefined ? undefined : optionalCoord(input.anchorX),
+        anchorY: input.anchorY === undefined ? undefined : optionalCoord(input.anchorY)
       }
     });
   }
@@ -154,6 +165,7 @@ export class ManagementService {
     const code = requiredText(input.code, "El código del dispositivo es obligatorio").toUpperCase();
     await this.requireMine(mineId, scope);
     const minerId = await this.optionalMiner(input.minerId, mineId, scope);
+    const zoneId = await this.optionalZone(input.zoneId, mineId);
     const type = requiredText(input.type, "El tipo de dispositivo es obligatorio");
 
     const taken = await this.prisma.device.findUnique({ where: { code } });
@@ -165,9 +177,12 @@ export class ManagementService {
       data: {
         mineId,
         minerId,
+        zoneId,
         code,
         type,
-        status: oneOf(input.status, deviceStatuses, "offline")
+        status: oneOf(input.status, deviceStatuses, "offline"),
+        posX: optionalCoord(input.posX),
+        posY: optionalCoord(input.posY)
       }
     });
   }
@@ -177,6 +192,7 @@ export class ManagementService {
     const mineId = input.mineId ?? current.mineId;
     await this.requireMine(mineId, scope);
     const minerId = input.minerId === undefined ? undefined : await this.optionalMiner(input.minerId, mineId, scope);
+    const zoneId = await this.zoneForMineChange(input.zoneId, mineId, current.zoneId, mineId !== current.mineId);
     const code = input.code ? requiredText(input.code, "El código del dispositivo es obligatorio").toUpperCase() : undefined;
 
     if (code && code !== current.code) {
@@ -191,9 +207,12 @@ export class ManagementService {
       data: {
         mineId,
         minerId,
+        zoneId,
         code,
         type: input.type ? requiredText(input.type, "El tipo de dispositivo es obligatorio") : undefined,
-        status: input.status ? oneOf(input.status, deviceStatuses, current.status) : undefined
+        status: input.status ? oneOf(input.status, deviceStatuses, current.status) : undefined,
+        posX: input.posX === undefined ? undefined : optionalCoord(input.posX),
+        posY: input.posY === undefined ? undefined : optionalCoord(input.posY)
       }
     });
   }
@@ -220,14 +239,16 @@ export class ManagementService {
       throw new BadRequestException("Ya existe un nodo con ese código");
     }
 
+    const zoneId = await this.optionalZone(input.zoneId, mineId);
     return this.prisma.gateway.create({
       data: {
         mineId,
+        zoneId,
         code,
         name: requiredText(input.name, "El nombre del nodo es obligatorio"),
         status: oneOf(input.status, gatewayStatuses, "offline"),
-        posX: optionalNumber(input.posX),
-        posY: optionalNumber(input.posY)
+        posX: optionalCoord(input.posX),
+        posY: optionalCoord(input.posY)
       }
     });
   }
@@ -236,6 +257,7 @@ export class ManagementService {
     const current = await this.requireGateway(id, scope);
     const mineId = input.mineId ?? current.mineId;
     await this.requireMine(mineId, scope);
+    const zoneId = await this.zoneForMineChange(input.zoneId, mineId, current.zoneId, mineId !== current.mineId);
     const code = input.code ? requiredText(input.code, "El código del nodo es obligatorio").toUpperCase() : undefined;
     if (code && code !== current.code) {
       const taken = await this.prisma.gateway.findUnique({ where: { code } });
@@ -250,9 +272,10 @@ export class ManagementService {
         mineId,
         code,
         name: input.name ? requiredText(input.name, "El nombre del nodo es obligatorio") : undefined,
+        zoneId,
         status: input.status ? oneOf(input.status, gatewayStatuses, current.status) : undefined,
-        posX: input.posX === undefined ? undefined : optionalNumber(input.posX),
-        posY: input.posY === undefined ? undefined : optionalNumber(input.posY)
+        posX: input.posX === undefined ? undefined : optionalCoord(input.posX),
+        posY: input.posY === undefined ? undefined : optionalCoord(input.posY)
       }
     });
   }
@@ -528,6 +551,29 @@ export class ManagementService {
     return device;
   }
 
+  private async optionalZone(zoneId: string | null | undefined, mineId: string) {
+    if (zoneId === undefined) return undefined;
+    const text = zoneId?.trim() ?? "";
+    if (!text) return null;
+    const zone = await this.prisma.zone.findUnique({ where: { id: text } });
+    if (!zone || zone.mineId !== mineId) {
+      throw new BadRequestException("Esa zona no es de la mina elegida");
+    }
+    return zone.id;
+  }
+
+  private async zoneForMineChange(
+    zoneId: string | null | undefined,
+    mineId: string,
+    currentZoneId: string | null,
+    mineChanged: boolean
+  ) {
+    if (zoneId !== undefined) return this.optionalZone(zoneId, mineId);
+    if (!mineChanged || !currentZoneId) return undefined;
+    const zone = await this.prisma.zone.findUnique({ where: { id: currentZoneId } });
+    return zone && zone.mineId === mineId ? undefined : null;
+  }
+
   private async requireGateway(id: string, scope: string[] | null) {
     const gateway = await this.prisma.gateway.findUnique({ where: { id } });
     if (!gateway) {
@@ -551,16 +597,28 @@ type MinerInput = {
   crew?: string | null;
 };
 
+type ZoneInput = {
+  name?: string;
+  level?: string | null;
+  sheetIndex?: number | string | null;
+  anchorX?: number | string | null;
+  anchorY?: number | string | null;
+};
+
 type DeviceInput = {
   mineId?: string;
   minerId?: string | null;
+  zoneId?: string | null;
   code?: string;
   type?: string;
   status?: string | null;
+  posX?: number | string | null;
+  posY?: number | string | null;
 };
 
 type GatewayInput = {
   mineId?: string;
+  zoneId?: string | null;
   code?: string;
   name?: string;
   status?: string | null;
@@ -612,6 +670,23 @@ function optionalNumber(value: number | string | null | undefined) {
   }
 
   return number;
+}
+
+function optionalCoord(value: number | string | null | undefined) {
+  const number = optionalNumber(value);
+  if (number === null) return null;
+  if (number < 0 || number > 100) {
+    throw new BadRequestException("La posición va de 0 a 100 en el plano de la hoja");
+  }
+  return number;
+}
+
+function parseSheet(value: number | string) {
+  const sheet = Number(value);
+  if (!Number.isInteger(sheet) || sheet < 1 || sheet > 4) {
+    throw new BadRequestException("La hoja del plano va de 1 a 4");
+  }
+  return sheet;
 }
 
 function normalizeHeader(value: string) {

@@ -1,0 +1,20 @@
+-- AlterTable
+ALTER TABLE "Zone" ADD COLUMN "sheetIndex" INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE "Zone" ADD COLUMN "anchorX" DOUBLE PRECISION;
+ALTER TABLE "Zone" ADD COLUMN "anchorY" DOUBLE PRECISION;
+
+-- AlterTable
+ALTER TABLE "Gateway" ADD COLUMN "zoneId" TEXT;
+
+-- AlterTable
+ALTER TABLE "Device" ADD COLUMN "zoneId" TEXT;
+ALTER TABLE "Device" ADD COLUMN "posX" DOUBLE PRECISION;
+ALTER TABLE "Device" ADD COLUMN "posY" DOUBLE PRECISION;
+
+-- CreateIndex
+CREATE INDEX "Gateway_zoneId_idx" ON "Gateway"("zoneId");
+CREATE INDEX "Device_zoneId_idx" ON "Device"("zoneId");
+
+-- AddForeignKey
+ALTER TABLE "Gateway" ADD CONSTRAINT "Gateway_zoneId_fkey" FOREIGN KEY ("zoneId") REFERENCES "Zone"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "Device" ADD CONSTRAINT "Device_zoneId_fkey" FOREIGN KEY ("zoneId") REFERENCES "Zone"("id") ON DELETE SET NULL ON UPDATE CASCADE;

@@ -1,7 +1,15 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import { planOfMine, sheetLabels, type SheetIndex } from "@minerguard/shared";
+import { deviceTypeCode, minePrefix, nextSerial, sheetOf } from "./asset-codes";
 import { LineChart } from "./charts";
+
+const PlanPicker = dynamic(() => import("./operational-map").then((mod) => mod.PlanPicker), {
+  ssr: false,
+  loading: () => <div className="grid h-[300px] place-items-center bg-[#e7eef0] text-sm text-[#52616b]">Cargando plano...</div>
+});
 
 export const deviceTypes = [
   ["helmet_lora", "Casco LoRa"],
@@ -20,18 +28,40 @@ export const deviceTemplate =
 
 const fieldClass = "w-full rounded border border-[#c7d0d8] px-3 py-2 text-sm outline-none focus:border-[#2f6f73]";
 
+export function alertPriority(alert: any) {
+  const severity = alert.severity === "critical" ? 400 : alert.severity === "high" ? 300 : alert.severity === "medium" ? 200 : 100;
+  const live = alert.status === "resolved" ? 0 : 1000;
+  const attention = alert.status === "open" ? 20 : alert.status === "acknowledged" ? 10 : 0;
+  return live + severity + attention;
+}
+
+export function severityLabel(severity?: string) {
+  if (severity === "critical") return "Crítica";
+  if (severity === "high") return "Alta";
+  if (severity === "medium") return "Media";
+  if (severity === "low") return "Baja";
+  return severity || "N/D";
+}
+
+export function severityChipClass(severity?: string) {
+  if (severity === "critical") return "border-[#d59b9b] bg-[#fff1f1] text-[#8a2e2e]";
+  if (severity === "high") return "border-[#d8ba6a] bg-[#fff8df] text-[#765600]";
+  if (severity === "medium") return "border-[#b7cfd2] bg-[#f3f7f8] text-[#24575a]";
+  return "border-[#c7d0d8] bg-[#f6f8f9] text-[#52616b]";
+}
+
 function deviceLabel(type?: string) {
   return deviceTypes.find(([value]) => value === type)?.[1] ?? type ?? "Equipo";
 }
 
-export function EditorModal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+export function EditorModal({ title, onClose, wide = false, children }: { title: string; onClose: () => void; wide?: boolean; children: React.ReactNode }) {
   return (
     <div
       className="z-[120] grid place-items-center bg-[#172026]/45 px-4 py-8"
       style={{ position: "fixed", inset: 0 }}
       onClick={onClose}
     >
-      <div className="max-h-[92vh] w-full max-w-2xl overflow-auto rounded border border-[#d8dee4] bg-white p-5 shadow-2xl" onClick={(event) => event.stopPropagation()}>
+      <div className={`max-h-[92vh] w-full overflow-auto rounded border border-[#d8dee4] bg-white p-5 shadow-2xl ${wide ? "max-w-5xl" : "max-w-2xl"}`} onClick={(event) => event.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold">{title}</h2>
           <button type="button" onClick={onClose} className="rounded border border-[#d8dee4] px-3 py-1 text-sm text-[#52616b]">
@@ -55,11 +85,13 @@ function Label({ label, children }: { label: string; children: React.ReactNode }
 
 export function MinerForm({
   mines,
+  miners = [],
   record,
   onSubmit,
   onDelete
 }: {
   mines: any[];
+  miners?: any[];
   record?: any;
   onSubmit: (value: any) => Promise<void>;
   onDelete?: () => Promise<void>;
@@ -75,7 +107,18 @@ export function MinerForm({
     emergencyContact: record?.emergencyContact ?? "",
     emergencyPhone: record?.emergencyPhone ?? ""
   });
+  const [documentTouched, setDocumentTouched] = useState(Boolean(record?.document));
   const [saving, setSaving] = useState(false);
+  const suggestion = useMemo(() => {
+    const mine = mines.find((item) => item.id === form.mineId);
+    const codes = miners.filter((miner) => miner.document && miner.document !== record?.document).map((miner) => miner.document);
+    return nextSerial(codes, minePrefix(mine?.name), "MIN", 4);
+  }, [mines, miners, form.mineId, record?.document]);
+
+  useEffect(() => {
+    if (record || documentTouched) return;
+    setForm((current) => current.document === suggestion.current ? current : { ...current, document: suggestion.current });
+  }, [record, documentTouched, suggestion]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -93,8 +136,12 @@ export function MinerForm({
         <input className={fieldClass} value={form.fullName} onChange={(event) => setForm({ ...form, fullName: event.target.value })} required />
       </Label>
       <Label label="Documento">
-        <input className={fieldClass} value={form.document} onChange={(event) => setForm({ ...form, document: event.target.value })} />
+        <input className={fieldClass} value={form.document} onChange={(event) => { setDocumentTouched(true); setForm({ ...form, document: event.target.value.toUpperCase() }); }} />
       </Label>
+      <p className="text-xs leading-5 text-[#52616b] md:col-span-2">
+        Recomendado <button type="button" onClick={() => { setDocumentTouched(true); setForm({ ...form, document: suggestion.current }); }} className="font-semibold text-[#2f6f73]">{suggestion.current}</button>.
+        Si lo usas, el siguiente queda {suggestion.following}. El patrón es prefijo de la mina, MIN y cuatro dígitos.
+      </p>
       <Label label="Mina">
         <select className={fieldClass} value={form.mineId} onChange={(event) => setForm({ ...form, mineId: event.target.value })}>
           {mines.map((mine) => (
@@ -142,12 +189,14 @@ export function MinerForm({
 export function DeviceForm({
   mines,
   miners,
+  devices = [],
   record,
   onSubmit,
   onDelete
 }: {
   mines: any[];
   miners: any[];
+  devices?: any[];
   record?: any;
   onSubmit: (value: any) => Promise<void>;
   onDelete?: () => Promise<void>;
@@ -157,16 +206,54 @@ export function DeviceForm({
     type: record?.type ?? "helmet_lora",
     status: record?.status ?? "offline",
     mineId: record?.mineId ?? mines[0]?.id ?? "",
-    minerId: record?.minerId ?? ""
+    minerId: record?.minerId ?? "",
+    zoneId: record?.zoneId ?? "",
+    posX: record?.posX ?? "",
+    posY: record?.posY ?? ""
   });
+  const [query, setQuery] = useState("");
+  const [personOpen, setPersonOpen] = useState(false);
+  const [codeTouched, setCodeTouched] = useState(Boolean(record?.code));
   const [saving, setSaving] = useState(false);
+  const mine = mines.find((item) => item.id === form.mineId);
+  const zones = useMemo(
+    () => [...(mine?.zones ?? [])].sort((a, b) => sheetOf(a) - sheetOf(b) || String(a.name).localeCompare(String(b.name))),
+    [mine]
+  );
+  const zone = zones.find((item) => item.id === form.zoneId);
+  const sheet = zone ? sheetOf(zone) : 1;
   const options = miners.filter((miner) => miner.mineId === form.mineId);
+  const chosen = options.find((miner) => miner.id === form.minerId);
+  const people = useMemo(() => {
+    const text = query.trim().toLowerCase();
+    const pool = text
+      ? options.filter((miner) => `${miner.fullName} ${miner.document ?? ""}`.toLowerCase().includes(text))
+      : options;
+    return pool.slice(0, 8);
+  }, [options, query]);
+  const suggestion = useMemo(() => {
+    const kind = deviceTypeCode[form.type] ?? "EQP";
+    const codes = devices.filter((device) => device.code !== record?.code).map((device) => device.code);
+    return nextSerial(codes, minePrefix(mine?.name), kind, 4);
+  }, [devices, form.type, mine?.name, record?.code]);
+
+  useEffect(() => {
+    if (record || codeTouched) return;
+    setForm((current) => current.code === suggestion.current ? current : { ...current, code: suggestion.current });
+  }, [record, codeTouched, suggestion]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setSaving(true);
     try {
-      await onSubmit({ ...form, minerId: form.minerId || null, id: record?.id });
+      await onSubmit({
+        ...form,
+        minerId: form.minerId || null,
+        zoneId: form.zoneId || null,
+        posX: form.posX === "" ? null : Number(form.posX),
+        posY: form.posY === "" ? null : Number(form.posY),
+        id: record?.id
+      });
     } finally {
       setSaving(false);
     }
@@ -175,7 +262,7 @@ export function DeviceForm({
   return (
     <form onSubmit={handleSubmit} className="grid gap-3 md:grid-cols-2">
       <Label label="Código">
-        <input className={fieldClass} value={form.code} onChange={(event) => setForm({ ...form, code: event.target.value.toUpperCase() })} required />
+        <input className={fieldClass} value={form.code} onChange={(event) => { setCodeTouched(true); setForm({ ...form, code: event.target.value.toUpperCase() }); }} required />
       </Label>
       <Label label="Tipo">
         <select className={fieldClass} value={form.type} onChange={(event) => setForm({ ...form, type: event.target.value })}>
@@ -184,24 +271,72 @@ export function DeviceForm({
           ))}
         </select>
       </Label>
-      <Label label="Mina">
-        <select className={fieldClass} value={form.mineId} onChange={(event) => setForm({ ...form, mineId: event.target.value, minerId: "" })}>
-          {mines.map((mine) => (
-            <option key={mine.id} value={mine.id}>{mine.name}</option>
-          ))}
-        </select>
-      </Label>
-      <Label label="Persona que lo lleva">
-        <select className={fieldClass} value={form.minerId} onChange={(event) => setForm({ ...form, minerId: event.target.value })}>
-          <option value="">Sin persona, el equipo queda libre</option>
-          {options.map((miner) => (
-            <option key={miner.id} value={miner.id}>{miner.fullName}{miner.document ? ` · ${miner.document}` : ""}</option>
-          ))}
-        </select>
-      </Label>
       <p className="text-xs leading-5 text-[#52616b] md:col-span-2">
-        Este equipo guarda una sola persona, y tiene que ser de la mina elegida. Una persona puede llevar varios equipos. Si eliges un nombre, el código pasa a su ficha. Si lo dejas libre, el equipo existe y no sale en ninguna ficha.
+        Recomendado <button type="button" className="font-semibold text-[#2f6f73]" onClick={() => { setCodeTouched(true); setForm({ ...form, code: suggestion.current }); }}>{suggestion.current}</button>.
+        Si lo usas, el siguiente queda {suggestion.following}. El patrón es {minePrefix(mine?.name)}-{deviceTypeCode[form.type] ?? "EQP"}-0001: mina, tipo (CAS, VIT, BLE, TAG, GAS, SOS) y cuatro dígitos.
       </p>
+      <Label label="Mina">
+        <select className={fieldClass} value={form.mineId} onChange={(event) => setForm({ ...form, mineId: event.target.value, minerId: "", zoneId: "" })}>
+          {mines.map((item) => (
+            <option key={item.id} value={item.id}>{item.name}</option>
+          ))}
+        </select>
+      </Label>
+      <Label label="Zona y hoja">
+        <select className={fieldClass} value={form.zoneId} onChange={(event) => setForm({ ...form, zoneId: event.target.value })}>
+          <option value="">Sin zona, se dibuja en la hoja 1</option>
+          {zones.map((item) => (
+            <option key={item.id} value={item.id}>Hoja {sheetOf(item)} · {item.name}</option>
+          ))}
+        </select>
+      </Label>
+      <div className="relative md:col-span-2">
+        <Label label="Persona que lo lleva">
+          <input
+            className={fieldClass}
+            value={personOpen ? query : chosen ? `${chosen.fullName}${chosen.document ? ` · ${chosen.document}` : ""}` : ""}
+            placeholder="Busca por nombre o documento"
+            onFocus={() => { setPersonOpen(true); setQuery(""); }}
+            onBlur={() => window.setTimeout(() => setPersonOpen(false), 160)}
+            onChange={(event) => { setQuery(event.target.value); setPersonOpen(true); if (!event.target.value) setForm({ ...form, minerId: "" }); }}
+          />
+        </Label>
+        {personOpen ? (
+          <div className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded border border-[#d8dee4] bg-white shadow-lg">
+            <button type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-[#e7eef0]" onMouseDown={() => setForm({ ...form, minerId: "" })}>
+              Sin persona, el equipo queda libre
+            </button>
+            {people.map((miner) => (
+              <button key={miner.id} type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-[#e7eef0]" onMouseDown={() => { setForm({ ...form, minerId: miner.id }); setQuery(""); }}>
+                {miner.fullName}{miner.document ? ` · ${miner.document}` : ""}
+              </button>
+            ))}
+            {people.length === 0 ? <p className="px-3 py-2 text-sm text-[#52616b]">Nadie coincide con esa búsqueda.</p> : null}
+            {options.length > people.length ? <p className="px-3 py-2 text-xs text-[#6b7a84]">Hay más personas. Sigue escribiendo el nombre o el documento.</p> : null}
+          </div>
+        ) : null}
+      </div>
+      <p className="text-xs leading-5 text-[#52616b] md:col-span-2">
+        Este equipo guarda una sola persona de la mina elegida. Una persona puede llevar varios equipos. El punto del plano es de la hoja de la zona: hoja {sheet} · {sheetLabels[sheet]}.
+      </p>
+      <div className="md:col-span-2">
+        <p className="mb-2 text-sm text-[#52616b]">Haz clic en la hoja para dejar el equipo ahí. También puedes escribir la posición.</p>
+        <div className="overflow-hidden rounded border border-[#d8dee4]">
+          <PlanPicker
+            plan={planOfMine(mine?.name)}
+            sheet={sheet}
+            x={form.posX === "" ? null : Number(form.posX)}
+            y={form.posY === "" ? null : Number(form.posY)}
+            onPick={(point) => setForm({ ...form, posX: String(point.x), posY: String(point.y) })}
+          />
+        </div>
+      </div>
+      <Label label="Posición X (0-100)">
+        <input className={fieldClass} value={form.posX} onChange={(event) => setForm({ ...form, posX: event.target.value })} />
+      </Label>
+      <Label label="Posición Y (0-100)">
+        <input className={fieldClass} value={form.posY} onChange={(event) => setForm({ ...form, posY: event.target.value })} />
+      </Label>
       <Label label="Estado">
         <select className={fieldClass} value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value })}>
           <option value="online">online</option>
@@ -226,11 +361,13 @@ export function DeviceForm({
 
 export function GatewayForm({
   mines,
+  gateways = [],
   record,
   onSubmit,
   onDelete
 }: {
   mines: any[];
+  gateways?: any[];
   record?: any;
   onSubmit: (value: any) => Promise<void>;
   onDelete?: () => Promise<void>;
@@ -240,16 +377,40 @@ export function GatewayForm({
     name: record?.name ?? "",
     status: record?.status ?? "offline",
     mineId: record?.mineId ?? mines[0]?.id ?? "",
+    zoneId: record?.zoneId ?? "",
     posX: record?.posX ?? "",
     posY: record?.posY ?? ""
   });
+  const [codeTouched, setCodeTouched] = useState(Boolean(record?.code));
   const [saving, setSaving] = useState(false);
+  const mine = mines.find((item) => item.id === form.mineId);
+  const zones = useMemo(
+    () => [...(mine?.zones ?? [])].sort((a, b) => sheetOf(a) - sheetOf(b) || String(a.name).localeCompare(String(b.name))),
+    [mine]
+  );
+  const zone = zones.find((item) => item.id === form.zoneId);
+  const sheet = zone ? sheetOf(zone) : 1;
+  const suggestion = useMemo(() => {
+    const codes = gateways.filter((gateway) => gateway.code !== record?.code).map((gateway) => gateway.code);
+    return nextSerial(codes, minePrefix(mine?.name), "NOD", 2);
+  }, [gateways, mine?.name, record?.code]);
+
+  useEffect(() => {
+    if (record || codeTouched) return;
+    setForm((current) => current.code === suggestion.current ? current : { ...current, code: suggestion.current });
+  }, [record, codeTouched, suggestion]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setSaving(true);
     try {
-      await onSubmit({ ...form, id: record?.id });
+      await onSubmit({
+        ...form,
+        zoneId: form.zoneId || null,
+        posX: form.posX === "" ? null : Number(form.posX),
+        posY: form.posY === "" ? null : Number(form.posY),
+        id: record?.id
+      });
     } finally {
       setSaving(false);
     }
@@ -258,15 +419,27 @@ export function GatewayForm({
   return (
     <form onSubmit={handleSubmit} className="grid gap-3 md:grid-cols-2">
       <Label label="Código">
-        <input className={fieldClass} value={form.code} onChange={(event) => setForm({ ...form, code: event.target.value.toUpperCase() })} required />
+        <input className={fieldClass} value={form.code} onChange={(event) => { setCodeTouched(true); setForm({ ...form, code: event.target.value.toUpperCase() }); }} required />
       </Label>
       <Label label="Nombre">
         <input className={fieldClass} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required />
       </Label>
+      <p className="text-xs leading-5 text-[#52616b] md:col-span-2">
+        Recomendado <button type="button" className="font-semibold text-[#2f6f73]" onClick={() => { setCodeTouched(true); setForm({ ...form, code: suggestion.current }); }}>{suggestion.current}</button>.
+        Si lo usas, el siguiente queda {suggestion.following}. El patrón es {minePrefix(mine?.name)}-NOD-01 y el número sigue creciendo.
+      </p>
       <Label label="Mina">
-        <select className={fieldClass} value={form.mineId} onChange={(event) => setForm({ ...form, mineId: event.target.value })}>
-          {mines.map((mine) => (
-            <option key={mine.id} value={mine.id}>{mine.name}</option>
+        <select className={fieldClass} value={form.mineId} onChange={(event) => setForm({ ...form, mineId: event.target.value, zoneId: "" })}>
+          {mines.map((item) => (
+            <option key={item.id} value={item.id}>{item.name}</option>
+          ))}
+        </select>
+      </Label>
+      <Label label="Zona y hoja">
+        <select className={fieldClass} value={form.zoneId} onChange={(event) => setForm({ ...form, zoneId: event.target.value })}>
+          <option value="">Sin zona, se dibuja en la hoja 1</option>
+          {zones.map((item) => (
+            <option key={item.id} value={item.id}>Hoja {sheetOf(item)} · {item.name}</option>
           ))}
         </select>
       </Label>
@@ -277,6 +450,18 @@ export function GatewayForm({
           <option value="warning">warning</option>
         </select>
       </Label>
+      <div className="md:col-span-2">
+        <p className="mb-2 text-sm text-[#52616b]">Hoja {sheet} · {sheetLabels[sheet]}. Haz clic donde debe quedar el nodo. El nodo pertenece a esa zona y solo se ve en esa hoja.</p>
+        <div className="overflow-hidden rounded border border-[#d8dee4]">
+          <PlanPicker
+            plan={planOfMine(mine?.name)}
+            sheet={sheet}
+            x={form.posX === "" ? null : Number(form.posX)}
+            y={form.posY === "" ? null : Number(form.posY)}
+            onPick={(point) => setForm({ ...form, posX: String(point.x), posY: String(point.y) })}
+          />
+        </div>
+      </div>
       <Label label="Posición X del plano (0-100)">
         <input className={fieldClass} value={form.posX} onChange={(event) => setForm({ ...form, posX: event.target.value })} />
       </Label>
@@ -342,20 +527,45 @@ export function MineForm({
 }
 
 export function ZoneForm({
+  mines = [],
   record,
   onSubmit
 }: {
+  mines?: any[];
   record?: any;
   onSubmit: (value: any) => Promise<void>;
 }) {
-  const [form, setForm] = useState({ name: record?.name ?? "", level: record?.level ?? "" });
+  const initialSheet = (record?.sheetIndex ? sheetOf(record) : 1) as SheetIndex;
+  const [form, setForm] = useState({
+    name: record?.name ?? "",
+    level: record?.level ?? `Nivel ${initialSheet}`,
+    sheetIndex: initialSheet,
+    anchorX: record?.anchorX ?? "",
+    anchorY: record?.anchorY ?? ""
+  });
   const [saving, setSaving] = useState(false);
+  const mine = mines.find((item) => item.id === record?.mineId) ?? mines[0];
+  const sheet = form.sheetIndex as SheetIndex;
+
+  function chooseSheet(next: SheetIndex) {
+    setForm((current) => ({
+      ...current,
+      sheetIndex: next,
+      level: !current.level || /^Nivel \d$/.test(current.level) ? `Nivel ${next}` : current.level
+    }));
+  }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setSaving(true);
     try {
-      await onSubmit({ ...form, id: record?.id, mineId: record?.mineId });
+      await onSubmit({
+        ...form,
+        anchorX: form.anchorX === "" ? null : Number(form.anchorX),
+        anchorY: form.anchorY === "" ? null : Number(form.anchorY),
+        id: record?.id,
+        mineId: record?.mineId
+      });
     } finally {
       setSaving(false);
     }
@@ -363,12 +573,34 @@ export function ZoneForm({
 
   return (
     <form onSubmit={handleSubmit} className="grid gap-3">
+      <p className="text-sm leading-6 text-[#52616b]">
+        Cada mina tiene hasta cuatro hojas, una por nivel. La zona es un lugar dentro de una hoja. Al elegir la hoja, el mapa de la mina muestra ese nivel, y los nodos y equipos de la zona aparecen ahí.
+      </p>
       <Label label="Nombre de la zona">
         <input className={fieldClass} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required />
+      </Label>
+      <Label label="Hoja del plano">
+        <select className={fieldClass} value={form.sheetIndex} onChange={(event) => chooseSheet(Number(event.target.value) as SheetIndex)}>
+          {([1, 2, 3, 4] as SheetIndex[]).map((item) => (
+            <option key={item} value={item}>Hoja {item} · {sheetLabels[item]}</option>
+          ))}
+        </select>
       </Label>
       <Label label="Nivel">
         <input className={fieldClass} value={form.level} onChange={(event) => setForm({ ...form, level: event.target.value })} placeholder="Nivel 1" />
       </Label>
+      <div>
+        <p className="mb-2 text-sm text-[#52616b]">Hoja {sheet} de {mine?.name ?? "la mina"}. Haz clic para marcar dónde queda esta zona.</p>
+        <div className="overflow-hidden rounded border border-[#d8dee4]">
+          <PlanPicker
+            plan={planOfMine(mine?.name)}
+            sheet={sheet}
+            x={form.anchorX === "" ? null : Number(form.anchorX)}
+            y={form.anchorY === "" ? null : Number(form.anchorY)}
+            onPick={(point) => setForm({ ...form, anchorX: String(point.x), anchorY: String(point.y) })}
+          />
+        </div>
+      </div>
       <button disabled={saving} className="w-fit rounded bg-[#2f6f73] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
         {saving ? "Guardando..." : record?.id ? "Guardar zona" : "Agregar zona"}
       </button>
@@ -618,12 +850,21 @@ export function MineDesk({
                   </button>
                 ) : null}
               </div>
-              <div className="mt-4 grid max-h-80 gap-2 overflow-y-auto overscroll-contain pr-1">
-                {(mine.zones ?? []).map((zone: any) => (
+              <p className="mt-2 text-sm leading-6 text-[#52616b]">
+                Las zonas se agrupan en cuatro hojas. Cada hoja es el plano de un nivel. En el mapa operativo eliges la hoja y ves sus zonas, sus nodos y la gente que está en ese nivel.
+              </p>
+              <div className="mt-4 grid max-h-80 gap-3 overflow-y-auto overscroll-contain pr-1">
+                {([1, 2, 3, 4] as SheetIndex[]).map((sheet) => {
+                  const zones = (mine.zones ?? []).filter((zone: any) => sheetOf(zone) === sheet);
+                  return (
+                    <div key={sheet} className="rounded border border-[#e5e9ed] p-3">
+                      <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#6b7a84]">Hoja {sheet} · {sheetLabels[sheet]}</p>
+                      <div className="mt-2 grid gap-2">
+                        {zones.map((zone: any) => (
                   <div key={zone.id} className="flex items-center justify-between gap-3 rounded border border-[#e5e9ed] px-3 py-2">
                     <div>
                       <p className="font-medium">{zone.name}</p>
-                      <p className="text-xs text-[#52616b]">{zone.level ?? "Sin nivel"}</p>
+                      <p className="text-xs text-[#52616b]">{zone.level ?? "Sin nivel"}{typeof zone.anchorX === "number" ? ` · punto ${zone.anchorX}, ${zone.anchorY}` : " · sin punto en el plano"}</p>
                     </div>
                     {canWrite ? (
                       <div className="flex gap-2">
@@ -632,8 +873,12 @@ export function MineDesk({
                       </div>
                     ) : null}
                   </div>
-                ))}
-                {(mine.zones ?? []).length === 0 ? <p className="text-sm text-[#52616b]">Esta mina todavía no tiene zonas.</p> : null}
+                        ))}
+                        {zones.length === 0 ? <p className="text-sm text-[#52616b]">Esta hoja todavía no tiene zonas.</p> : null}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
@@ -797,41 +1042,56 @@ export function MinerProfile({
 }
 
 export function ShiftReport({ data }: { data: any }) {
-  const openAlerts = data.alerts.filter((alert: any) => alert.status === "open" || alert.status === "acknowledged");
-  const riskMiners = data.miners.filter((miner: any) => ["warning", "emergency"].includes(miner.status));
+  const [mineId, setMineId] = useState("all");
+  const mine = (data.mines ?? []).find((item: any) => item.id === mineId);
+  const miners = mineId === "all" ? data.miners : data.miners.filter((miner: any) => miner.mineId === mineId);
+  const alerts = mineId === "all" ? data.alerts : data.alerts.filter((alert: any) => alert.mineId === mineId);
+  const openAlerts = alerts
+    .filter((alert: any) => alert.status === "open" || alert.status === "acknowledged")
+    .sort((a: any, b: any) => alertPriority(b) - alertPriority(a));
+  const riskMiners = miners.filter((miner: any) => ["warning", "emergency"].includes(miner.status));
+  const linked = miners.reduce((total: number, miner: any) => total + (miner.devices?.length ?? 0), 0);
+  const fileSlug = mine ? String(mine.name).toLowerCase().replace(/[^a-z0-9]+/g, "-") : "todas";
 
   return (
     <div className="space-y-5">
       <div className="flex flex-col gap-3 rounded border border-[#d8dee4] bg-white p-5 md:flex-row md:items-center md:justify-between">
         <div>
           <h2 className="text-lg font-semibold">Informe del momento</h2>
-          <p className="text-sm text-[#52616b]">Personal, equipos y alertas que siguen abiertas. Se descarga lo que estás viendo.</p>
+          <p className="text-sm text-[#52616b]">Se exportan {miners.length} mineros de {mine?.name ?? "todas las minas"}. El archivo lleva lo que estás viendo.</p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button onClick={() => downloadText("mineros.csv", minersCsv(data.miners))} className="rounded bg-[#2f6f73] px-4 py-2 text-sm font-semibold text-white">
+        <div className="flex flex-wrap items-center gap-2">
+          <select className="rounded border border-[#c7d0d8] px-3 py-2 text-sm" value={mineId} onChange={(event) => setMineId(event.target.value)}>
+            <option value="all">Todas las minas</option>
+            {(data.mines ?? []).map((item: any) => (
+              <option key={item.id} value={item.id}>{item.name}</option>
+            ))}
+          </select>
+          <button onClick={() => downloadText(`mineros-${fileSlug}.csv`, minersCsv(miners))} className="rounded bg-[#2f6f73] px-4 py-2 text-sm font-semibold text-white">
             Exportar mineros
           </button>
-          <button onClick={() => downloadText("alertas.csv", alertsCsv(data.alerts))} className="rounded border border-[#2f6f73] px-4 py-2 text-sm font-semibold text-[#2f6f73]">
+          <button onClick={() => downloadText(`alertas-${fileSlug}.csv`, alertsCsv([...alerts].sort((a: any, b: any) => alertPriority(b) - alertPriority(a))))} className="rounded border border-[#2f6f73] px-4 py-2 text-sm font-semibold text-[#2f6f73]">
             Exportar alertas
           </button>
         </div>
       </div>
       <div className="grid gap-3 md:grid-cols-4">
-        <Stat label="Personal activo" value={data.summary.minersActive} />
+        <Stat label="Personal activo" value={miners.filter((miner: any) => miner.status === "active").length} />
         <Stat label="En revisión" value={riskMiners.length} />
         <Stat label="Alertas vivas" value={openAlerts.length} />
-        <Stat label="Dispositivos enlazados" value={data.summary.devicesLinked} />
+        <Stat label="Dispositivos enlazados" value={linked} />
       </div>
       <div className="rounded border border-[#d8dee4] bg-white p-5">
         <h3 className="font-semibold">Alertas que siguen abiertas</h3>
+        <p className="mt-1 text-sm text-[#52616b]">Las críticas van primero, aunque ya estén atendidas. Las cerradas no entran en esta lista.</p>
         <div className="mt-3 divide-y divide-[#eef2f4]">
           {openAlerts.slice(0, 12).map((alert: any) => (
-            <div key={alert.id} className="flex flex-col gap-1 py-3 md:flex-row md:items-center md:justify-between">
+            <div key={alert.id} className={`flex flex-col gap-1 px-2 py-3 md:flex-row md:items-center md:justify-between ${alert.severity === "critical" ? "bg-[#fff6f6]" : alert.severity === "high" ? "bg-[#fffdf6]" : ""}`}>
               <div>
                 <p className="font-medium">{alert.message}</p>
-                <p className="text-xs text-[#52616b]">{alert.device?.miner?.fullName ?? "Sin minero"} · {alert.type}</p>
+                <p className="text-xs text-[#52616b]">{alert.device?.miner?.fullName ?? "Sin minero"} · {alert.type} · {alert.status === "open" ? "sin atender" : "atendida"}</p>
               </div>
-              <span className="text-xs font-semibold uppercase text-[#765600]">{alert.severity}</span>
+              <span className={`w-fit rounded border px-2 py-1 text-xs font-semibold uppercase ${severityChipClass(alert.severity)}`}>{severityLabel(alert.severity)}</span>
             </div>
           ))}
           {openAlerts.length === 0 ? <p className="py-4 text-sm text-[#52616b]">No hay alertas abiertas.</p> : null}
@@ -885,7 +1145,7 @@ function csvCell(value: unknown) {
 }
 
 function minersCsv(miners: any[]) {
-  const header = ["nombre", "documento", "estado", "mina", "telefono", "oficio", "cuadrilla", "contacto", "telefonoContacto", "dispositivo"];
+  const header = ["nombre", "documento", "estado", "mina", "telefono", "oficio", "cuadrilla", "contacto", "telefonoContacto", "dispositivo", "zona", "hoja"];
   const lines = miners.map((miner) =>
     [
       miner.fullName,
@@ -897,7 +1157,9 @@ function minersCsv(miners: any[]) {
       miner.crew,
       miner.emergencyContact,
       miner.emergencyPhone,
-      miner.devices?.[0]?.code
+      miner.devices?.[0]?.code,
+      miner.devices?.[0]?.zone?.name,
+      miner.devices?.[0]?.zone ? sheetOf(miner.devices[0].zone) : ""
     ].map(csvCell).join(",")
   );
   return [header.join(","), ...lines].join("\n");

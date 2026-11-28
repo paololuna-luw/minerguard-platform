@@ -14,6 +14,7 @@ export class OperationsService {
           mine: true,
           devices: {
             include: {
+              zone: true,
               telemetry: {
                 orderBy: { receivedAt: "desc" },
                 take: 1
@@ -40,6 +41,7 @@ export class OperationsService {
         include: {
           mine: true,
           miner: true,
+          zone: true,
           telemetry: {
             orderBy: { receivedAt: "desc" },
             take: 1
@@ -61,7 +63,7 @@ export class OperationsService {
       }),
       this.prisma.gateway.findMany({
         where: byMine,
-        include: { mine: true },
+        include: { mine: true, zone: true },
         orderBy: { code: "asc" }
       }),
       this.prisma.alert.findMany({
@@ -76,8 +78,8 @@ export class OperationsService {
       this.prisma.mine.findMany({
         where: scope ? { id: { in: scope } } : {},
         include: {
-          zones: true,
-          gateways: true
+          zones: { orderBy: [{ sheetIndex: "asc" }, { name: "asc" }] },
+          gateways: { include: { zone: true } }
         },
         orderBy: { name: "asc" }
       })
@@ -108,6 +110,7 @@ export class OperationsService {
         mine: true,
         devices: {
           include: {
+            zone: true,
             telemetry: { orderBy: { receivedAt: "desc" }, take: 1 },
             vitalSigns: { orderBy: { receivedAt: "desc" }, take: 1 },
             locations: { orderBy: { receivedAt: "desc" }, take: 1 },
@@ -125,6 +128,7 @@ export class OperationsService {
       include: {
         mine: true,
         miner: true,
+        zone: true,
         telemetry: { orderBy: { receivedAt: "desc" }, take: 1 },
         vitalSigns: { orderBy: { receivedAt: "desc" }, take: 1 },
         locations: { orderBy: { receivedAt: "desc" }, take: 1 },
@@ -137,7 +141,7 @@ export class OperationsService {
   listGateways(scope: string[] | null = null) {
     return this.prisma.gateway.findMany({
       where: scope ? { mineId: { in: scope } } : {},
-      include: { mine: true },
+      include: { mine: true, zone: true },
       orderBy: { code: "asc" }
     });
   }
@@ -160,8 +164,8 @@ export class OperationsService {
     return this.prisma.mine.findMany({
       where: scope ? { id: { in: scope } } : {},
       include: {
-        zones: true,
-        gateways: true,
+        zones: { orderBy: [{ sheetIndex: "asc" }, { name: "asc" }] },
+        gateways: { include: { zone: true } },
         miners: true,
         devices: true
       },

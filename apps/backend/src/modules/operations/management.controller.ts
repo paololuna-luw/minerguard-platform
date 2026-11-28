@@ -35,7 +35,7 @@ export class ManagementController {
   @Roles("admin", "editor")
   async createZone(
     @Param("mineId") mineId: string,
-    @Body() body: { name?: string; level?: string },
+    @Body() body: { name?: string; level?: string; sheetIndex?: number; anchorX?: number | null; anchorY?: number | null },
     @Req() request: { user: SessionUser }
   ) {
     return this.management.createZone(mineId, body, await this.management.scopeFor(request.user));
@@ -45,7 +45,7 @@ export class ManagementController {
   @Roles("admin", "editor")
   async updateZone(
     @Param("id") id: string,
-    @Body() body: { name?: string; level?: string },
+    @Body() body: { name?: string; level?: string; sheetIndex?: number; anchorX?: number | null; anchorY?: number | null },
     @Req() request: { user: SessionUser }
   ) {
     return this.management.updateZone(id, body, await this.management.scopeFor(request.user));

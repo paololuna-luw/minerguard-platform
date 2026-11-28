@@ -2,6 +2,8 @@
 
 import dynamic from "next/dynamic";
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import { planOfMine, sheetLabels, type SheetIndex } from "@minerguard/shared";
+import { sheetOf } from "../components/asset-codes";
 import type { OperationalPoint } from "../components/operational-map";
 import { BrandLogo } from "../components/BrandLogo";
 import { BarChart } from "../components/charts";
@@ -15,7 +17,10 @@ import {
   MinerForm,
   MinerProfile,
   ShiftReport,
-  ZoneForm
+  ZoneForm,
+  alertPriority,
+  severityChipClass,
+  severityLabel
 } from "../components/operations-ui";
 
 const OperationalMap = dynamic(() => import("../components/operational-map"), {
@@ -81,21 +86,11 @@ const navGroups = [
 
 const listPane = "max-h-[calc(100dvh-28rem)] min-h-[220px] space-y-3 overflow-y-auto overscroll-contain pr-1";
 
-type MinePlanId = "esperanza" | "sur" | "roble" | "generico";
-
-function minePlan(name?: string): MinePlanId {
-  const value = (name ?? "").toLowerCase();
-  if (value.includes("roble")) return "roble";
-  if (value.includes("esperanza")) return "esperanza";
-  if (value.includes("rafael")) return "sur";
-  return "generico";
-}
-
-const planCaption: Record<MinePlanId, string> = {
-  esperanza: "Plano propio: acceso corto con rampa y dos niveles.",
-  sur: "Plano propio: rampa en zigzag y un nivel de fondo al este.",
-  roble: "Plano propio: cuatro niveles, chimenea, bombeo y lazo este.",
-  generico: "Plano de referencia. Esta mina todavía no tiene labores cargadas."
+const planCaption = {
+  esperanza: "El acceso de Esperanza queda en la hoja 1. Las hojas 2, 3 y 4 son los niveles de abajo.",
+  sur: "La rampa de San Rafael queda en la hoja 1. Cada hoja siguiente es un nivel distinto.",
+  roble: "La hoja 1 es el corte general. Las hojas 2, 3 y 4 separan producción, profundización y fondo.",
+  generico: "Plano de referencia, con una hoja por nivel."
 };
 
 const fixedNodes: Record<string, { x: number; y: number }> = {
@@ -153,9 +148,9 @@ function riskLevelFromDevice(device?: any) {
   const vitals = device?.vitalSigns?.[0];
   const telemetry = device?.telemetry?.[0];
   if (!device) return 1;
-  if (device.status === "emergency" || device.status === "offline") return 4;
+  if (device.status === "emergency") return 4;
   if (heartRateLevel(vitals?.heartRate) === "critical" || spo2Level(vitals?.spo2) === "critical") return 4;
-  if (device.status === "warning" || heartRateLevel(vitals?.heartRate) === "warning" || spo2Level(vitals?.spo2) === "warning" || (telemetry?.battery ?? 100) < 25) return 3;
+  if (device.status === "offline" || device.status === "warning" || heartRateLevel(vitals?.heartRate) === "warning" || spo2Level(vitals?.spo2) === "warning" || (telemetry?.battery ?? 100) < 25) return 3;
   if (device.status === "online" || device.status === "active") return 1;
   return 2;
 }
@@ -182,6 +177,58 @@ function prioritySort<T>(items: T[], score: (item: T) => number) {
   return [...items].sort((a, b) => score(b) - score(a));
 }
 
+function startsWithA(name?: string) {
+  const first = String(name ?? "")
+    .trim()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .charAt(0)
+    .toLowerCase();
+  return first === "a";
+}
+
+function minerHasReadings(miner: any) {
+  const device = miner.devices?.[0];
+  const vitals = device?.vitalSigns?.[0];
+  const signal = device?.nodeSignals?.[0];
+  return vitals?.heartRate != null && vitals?.spo2 != null && Boolean(signal?.nearestNodeCode);
+}
+
+function compareMinersForList(a: any, b: any) {
+  const aNamed = startsWithA(a.fullName) ? 1 : 0;
+  const bNamed = startsWithA(b.fullName) ? 1 : 0;
+  if (aNamed !== bNamed) return bNamed - aNamed;
+  if (aNamed) {
+    const principal = (/roble/i.test(String(b.mine?.name ?? "")) ? 1 : 0) - (/roble/i.test(String(a.mine?.name ?? "")) ? 1 : 0);
+    if (principal !== 0) return principal;
+    const ready = (minerHasReadings(b) ? 1 : 0) - (minerHasReadings(a) ? 1 : 0);
+    if (ready !== 0) return ready;
+  }
+  const risk = minerRisk(b) - minerRisk(a);
+  if (risk !== 0) return risk;
+  return String(a.fullName ?? "").localeCompare(String(b.fullName ?? ""), "es");
+}
+
+function orderMines(mines: any[]) {
+  return [...(mines ?? [])].sort((a, b) => {
+    const rank = (mine: any) => (/roble/i.test(String(mine?.name ?? "")) ? 0 : 1);
+    return rank(a) - rank(b) || String(a?.name ?? "").localeCompare(String(b?.name ?? ""), "es");
+  });
+}
+
+const zonePalette = ["#1f4d6e", "#2f6f73", "#3d7a4a", "#8a5a2b", "#6b4c7a", "#a54848"];
+
+function zonesOnSheet(zones: any[]) {
+  return [...zones].sort((a, b) => {
+    const place = (zone: any) => {
+      const y = typeof zone.anchorY === "number" ? zone.anchorY : 1000;
+      const x = typeof zone.anchorX === "number" ? zone.anchorX : 1000;
+      return y * 1000 + x;
+    };
+    return place(a) - place(b) || String(a.name ?? "").localeCompare(String(b.name ?? ""), "es");
+  });
+}
+
 function latestVitalsFromMiner(miner: any) {
   return miner.devices?.[0]?.vitalSigns?.[0];
 }
@@ -201,10 +248,9 @@ function batteryRisk(device: any) {
   return 0;
 }
 
-function alertRisk(alert: any) {
-  const severityScore = alert.severity === "critical" ? 4 : alert.severity === "high" ? 3 : alert.severity === "medium" ? 2 : 1;
-  const statusScore = alert.status === "open" ? 10 : alert.status === "acknowledged" ? 5 : 0;
-  return statusScore + severityScore;
+function alertStateLine(alert: any) {
+  const state = alert.status === "open" ? "Sin atender" : alert.status === "acknowledged" ? "Atendida, sigue viva" : "Cerrada";
+  return alert.note ? `${state} · ${alert.note}` : state;
 }
 
 function UserIcon({ size = 20 }: { size?: number }) {
@@ -539,7 +585,8 @@ export default function DashboardPage() {
   }
 
   const visibleNav = navItems.filter((item) => !item.adminOnly || isAdmin);
-  const selectedMine = data.mines.find((mine) => mine.id === mapMineId) ?? data.mines[0];
+  const mines = orderMines(data.mines);
+  const selectedMine = mines.find((mine) => mine.id === mapMineId) ?? mines[0];
 
   return (
     <main className="network-bg h-dvh bg-[#f4f6f8] text-[#172026]">
@@ -550,7 +597,7 @@ export default function DashboardPage() {
             <BrandLogo />
             <div className="hidden border-l border-[#d8dee4] pl-4 sm:block">
               <p className="text-sm font-medium text-[#172026]">Centro de monitoreo operativo</p>
-              <p className="text-xs text-[#52616b]">LoRa, signos vitales y trazabilidad minera</p>
+              <p className="text-xs text-[#52616b]">LoRa y signos vitales · {selectedMine?.name ?? "sin mina principal"}</p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -657,7 +704,7 @@ export default function DashboardPage() {
             ) : (
               <Miners
                 miners={data.miners}
-                mines={data.mines}
+                mines={mines}
                 filters={filters}
                 setFilters={setFilters}
                 canWrite={canWrite}
@@ -671,7 +718,7 @@ export default function DashboardPage() {
           {view === "devices" && (
             <Devices
               devices={data.devices}
-              mines={data.mines}
+              mines={mines}
               filters={filters}
               setFilters={setFilters}
               canWrite={canWrite}
@@ -683,7 +730,7 @@ export default function DashboardPage() {
           {view === "gateways" && (
             <Gateways
               gateways={data.gateways}
-              mines={data.mines}
+              mines={mines}
               filters={filters}
               setFilters={setFilters}
               canWrite={canWrite}
@@ -702,15 +749,16 @@ export default function DashboardPage() {
           )}
           {view === "map" && (
             <MineMap
-              mines={data.mines}
+              mines={mines}
               mine={selectedMine}
               devices={data.devices}
+              gateways={data.gateways}
               onSelectMine={setMapMineId}
             />
           )}
           {view === "mines" && (
             <MineDesk
-              mines={data.mines}
+              mines={mines}
               miners={data.miners}
               devices={data.devices}
               gateways={data.gateways}
@@ -728,12 +776,12 @@ export default function DashboardPage() {
               }}
             />
           )}
-          {view === "report" && <ShiftReport data={data} />}
+          {view === "report" && <ShiftReport data={{ ...data, mines }} />}
           {view === "users" && isAdmin && (
             <UsersAdmin
               users={users}
               roles={roles}
-              mines={data.mines}
+              mines={mines}
               form={form}
               setForm={setForm}
               createUser={createUser}
@@ -756,7 +804,8 @@ export default function DashboardPage() {
       {draft?.kind === "miner" ? (
         <EditorModal title={draft.record ? "Editar minero" : "Registrar minero"} onClose={() => setDraft(null)}>
           <MinerForm
-            mines={data.mines}
+            mines={mines}
+            miners={data.miners}
             record={draft.record}
             onSubmit={saveMiner}
             onDelete={draft.record ? () => removeMiner(draft.record.id) : undefined}
@@ -764,10 +813,11 @@ export default function DashboardPage() {
         </EditorModal>
       ) : null}
       {draft?.kind === "device" ? (
-        <EditorModal title={draft.record ? "Editar dispositivo" : "Registrar dispositivo"} onClose={() => setDraft(null)}>
+        <EditorModal wide title={draft.record ? "Editar dispositivo" : "Registrar dispositivo"} onClose={() => setDraft(null)}>
           <DeviceForm
-            mines={data.mines}
+            mines={mines}
             miners={data.miners}
+            devices={data.devices}
             record={draft.record}
             onSubmit={saveDevice}
             onDelete={draft.record ? () => removeDevice(draft.record.id) : undefined}
@@ -775,9 +825,10 @@ export default function DashboardPage() {
         </EditorModal>
       ) : null}
       {draft?.kind === "gateway" ? (
-        <EditorModal title={draft.record ? "Editar nodo" : "Registrar nodo"} onClose={() => setDraft(null)}>
+        <EditorModal wide title={draft.record ? "Editar nodo" : "Registrar nodo"} onClose={() => setDraft(null)}>
           <GatewayForm
-            mines={data.mines}
+            mines={mines}
+            gateways={data.gateways}
             record={draft.record}
             onSubmit={saveGateway}
             onDelete={draft.record ? () => removeGateway(draft.record.id) : undefined}
@@ -807,14 +858,14 @@ export default function DashboardPage() {
         </div>
       ) : null}
       {draft?.kind === "zone" ? (
-        <EditorModal title={draft.record?.id ? "Editar zona" : "Nueva zona"} onClose={() => setDraft(null)}>
-          <ZoneForm record={draft.record} onSubmit={saveZone} />
+        <EditorModal wide title={draft.record?.id ? "Editar zona" : "Nueva zona"} onClose={() => setDraft(null)}>
+          <ZoneForm mines={mines} record={draft.record} onSubmit={saveZone} />
         </EditorModal>
       ) : null}
       {draft?.kind === "bulk" ? (
         <EditorModal title="Carga avanzada" onClose={() => setDraft(null)}>
           <BulkImport
-            mines={data.mines}
+            mines={mines}
             miners={data.miners}
             initialKind={draft.subject}
             onPreview={(input) => api("/api/import/preview", { method: "POST", body: JSON.stringify(input) })}
@@ -840,7 +891,7 @@ function Overview({ data, setView }: { data: DashboardData; setView: (view: View
   const avgSpo2 = average(data.miners.map((miner) => latestVitalsFromMiner(miner)?.spo2));
   const avgBattery = average(data.devices.map((device) => device.telemetry?.[0]?.battery));
   const avgRssi = average(data.devices.map((device) => device.telemetry?.[0]?.signalRssi));
-  const priorityAlerts = prioritySort(data.alerts, alertRisk).slice(0, 3);
+  const priorityAlerts = prioritySort(data.alerts.filter((alert) => alert.status !== "resolved"), alertPriority).slice(0, 3);
   const cards = [
     { label: "Personal activo", value: data.summary.minersActive, detail: `${riskMiners.length} en revision`, target: "miners" as ViewKey, tone: riskMiners.length > 0 ? "warning" : "normal" },
     { label: "Salud monitoreada", value: minersWithVitals.length, detail: `${avgHeartRate ?? "N/D"} bpm / ${avgSpo2 ?? "N/D"}% SpO2`, target: "miners" as ViewKey, tone: "normal" },
@@ -895,9 +946,9 @@ function Overview({ data, setView }: { data: DashboardData; setView: (view: View
             <Info label="Mineros con vitales" value={`${minersWithVitals.length}/${data.miners.length}`} />
           </div>
         </Panel>
-        <Panel title="Prioridad actual" subtitle="Solo las tres que piden accion ahora">
+        <Panel title="Prioridad actual" subtitle="Las tres vivas más graves. Una crítica atendida va antes que una baja abierta.">
           {priorityAlerts.map((alert) => (
-            <Row key={alert.id} title={alert.message} meta={`${alert.type} - ${alert.device?.miner?.fullName ?? alert.device?.code ?? "Operacion"}`} status={alert.status} detail={`Severidad ${alert.severity}`} />
+            <Row key={alert.id} title={alert.message} meta={`${alert.type} - ${alert.device?.miner?.fullName ?? alert.device?.code ?? "Operacion"}`} status={alert.status} severity={alert.severity} detail={alertStateLine(alert)} />
           ))}
           {priorityAlerts.length === 0 ? <EmptyState /> : null}
           <button type="button" onClick={() => setView("alerts")} className="text-sm font-semibold text-[#2f6f73]">Abrir el centro de alertas</button>
@@ -908,13 +959,12 @@ function Overview({ data, setView }: { data: DashboardData; setView: (view: View
 }
 
 function Miners({ miners, mines, filters, setFilters, canWrite, onSelectMiner, onCreate, onBulk, onEdit }: { miners: any[]; mines: any[]; filters: any; setFilters: (filters: any) => void; canWrite: boolean; onSelectMiner: (miner: any) => void; onCreate: () => void; onBulk: () => void; onEdit: (miner: any) => void }) {
-  const filtered = prioritySort(
-    miners.filter((miner) => {
+  const filtered = miners
+    .filter((miner) => {
       const text = `${miner.fullName} ${miner.document ?? ""} ${miner.mine?.name ?? ""}`;
       return matchesText(text, filters.search) && (filters.status === "all" || miner.status === filters.status) && (filters.mine === "all" || miner.mineId === filters.mine);
-    }),
-    minerRisk
-  );
+    })
+    .sort(compareMinersForList);
   const withVitals = filtered.filter((miner) => miner.devices?.[0]?.vitalSigns?.[0]).length;
 
   return (
@@ -1143,7 +1193,7 @@ function Devices({ devices, mines, filters, setFilters, canWrite, onCreate, onBu
               title={device.code}
               meta={`${device.type} - ${device.miner?.fullName ?? "Sin asignar"}`}
               status={device.link === "offline" ? "offline" : device.status}
-              detail={`Bateria ${telemetry?.battery ?? "N/D"}% - RSSI ${telemetry?.signalRssi ?? "N/D"} - BPM ${vitals?.heartRate ?? "N/D"} - (${location?.x?.toFixed?.(1) ?? "?"}, ${location?.y?.toFixed?.(1) ?? "?"})`}
+              detail={`${device.zone ? `${device.zone.name} · hoja ${sheetOf(device.zone)} · ` : ""}Bateria ${telemetry?.battery ?? "N/D"}% - RSSI ${telemetry?.signalRssi ?? "N/D"} - BPM ${vitals?.heartRate ?? "N/D"} - (${typeof device.posX === "number" ? device.posX : location?.x?.toFixed?.(1) ?? "?"}, ${typeof device.posY === "number" ? device.posY : location?.y?.toFixed?.(1) ?? "?"})`}
             />
             {canWrite ? (
               <div className="flex justify-end">
@@ -1178,7 +1228,7 @@ function Gateways({ gateways, mines, filters, setFilters, canWrite, onCreate, on
       <div className={listPane}>
       {filtered.map((gateway) => (
         <div key={gateway.id} className="space-y-2">
-          <Row title={gateway.name} meta={`${gateway.code} - ${gateway.mine?.name ?? "Sin mina"}`} status={gateway.status} detail={gateway.posX !== null && gateway.posX !== undefined ? `Plano ${gateway.posX}, ${gateway.posY}` : "Nodo registrado para cobertura interna o exterior"} />
+          <Row title={gateway.name} meta={`${gateway.code} - ${gateway.mine?.name ?? "Sin mina"}`} status={gateway.status} detail={`${gateway.zone ? `${gateway.zone.name} · hoja ${sheetOf(gateway.zone)}` : "Sin zona, hoja 1"}${gateway.posX !== null && gateway.posX !== undefined ? ` · plano ${gateway.posX}, ${gateway.posY}` : ""}`} />
           {canWrite ? <div className="flex justify-end"><button onClick={() => onEdit(gateway)} className="text-sm font-semibold text-[#2f6f73]">Editar nodo</button></div> : null}
         </div>
       ))}
@@ -1194,10 +1244,10 @@ function Alerts({ alerts, compact = false, filters, setFilters, canOperate = fal
         const text = `${alert.message} ${alert.type} ${alert.device?.code ?? ""} ${alert.device?.miner?.fullName ?? ""}`;
         return matchesText(text, filters.search) && (filters.status === "all" || alert.status === filters.status) && (filters.severity === "all" || alert.severity === filters.severity);
       })
-    : alerts, alertRisk);
+    : alerts, alertPriority);
 
   return (
-    <Panel title={compact ? "Alertas recientes" : "Centro de alertas"} subtitle="Eventos que requieren seguimiento operativo">
+    <Panel title={compact ? "Alertas recientes" : "Centro de alertas"} subtitle="Las críticas van primero. Dentro de la misma gravedad, la abierta va antes que la atendida. Las cerradas quedan al final.">
       {!compact && filters && setFilters ? (
         <>
           <MiniStats items={[["Resultados", filtered.length], ["Abiertas", filtered.filter((alert) => alert.status === "open").length], ["Criticas", filtered.filter((alert) => alert.severity === "critical").length], ["Resueltas", filtered.filter((alert) => alert.status === "resolved").length]]} />
@@ -1207,7 +1257,7 @@ function Alerts({ alerts, compact = false, filters, setFilters, canOperate = fal
       <div className={listPane}>
         {filtered.map((alert) => (
           <div key={alert.id} className="space-y-2">
-            <Row title={alert.message} meta={`${alert.type} - ${alert.device?.miner?.fullName ?? alert.device?.code ?? "Operacion"}`} status={alert.status} detail={`Severidad ${alert.severity}${alert.note ? ` - ${alert.note}` : ""}`} />
+            <Row title={alert.message} meta={`${alert.type} - ${alert.device?.miner?.fullName ?? alert.device?.code ?? "Operacion"}`} status={alert.status} severity={alert.severity} detail={alertStateLine(alert)} />
             {canOperate && onUpdate && alert.status !== "resolved" ? (
               <div className="flex justify-end gap-2">
                 {alert.status === "open" ? <button onClick={() => onUpdate(alert.id, "acknowledged")} className="rounded border border-[#d8ba6a] px-3 py-1 text-xs font-semibold text-[#765600]">Atender</button> : null}
@@ -1222,62 +1272,225 @@ function Alerts({ alerts, compact = false, filters, setFilters, canOperate = fal
   );
 }
 
-function MineMap({ mines, mine, devices, onSelectMine }: { mines: any[]; mine: any; devices: any[]; onSelectMine: (mineId: string) => void }) {
+function MineMap({
+  mines,
+  mine,
+  devices,
+  gateways,
+  onSelectMine
+}: {
+  mines: any[];
+  mine: any;
+  devices: any[];
+  gateways: any[];
+  onSelectMine: (mineId: string) => void;
+}) {
+  const [sheet, setSheet] = useState<SheetIndex>(1);
+  const [zoneId, setZoneId] = useState("");
+  const plan = planOfMine(mine?.name);
   const visibleDevices = devices.filter((device) => device.mineId === mine?.id);
-  const gateways = mine?.gateways ?? [];
-  const xs = visibleDevices.map((device) => device.locations?.[0]?.x).filter((value) => typeof value === "number");
-  const ys = visibleDevices.map((device) => device.locations?.[0]?.y).filter((value) => typeof value === "number");
+  const visibleGateways = gateways.filter((gateway) => gateway.mineId === mine?.id);
+  const zones = zonesOnSheet((mine?.zones ?? []).filter((zone: any) => sheetOf(zone) === sheet));
+  const selectedZone = zones.find((zone: any) => zone.id === zoneId) ?? null;
+  const points = mapPoints(visibleDevices, visibleGateways, zones, sheet, zoneId);
+  const listed = points
+    .filter((point) => point.kind !== "zone" && !point.dim)
+    .sort((a, b) => toneRank(a.tone) - toneRank(b.tone) || a.title.localeCompare(b.title, "es"));
+  const listedNodes = listed.filter((point) => point.kind === "node");
+  const listedDevices = listed.filter((point) => point.kind === "device");
+
+  function chooseMine(nextId: string) {
+    setSheet(1);
+    setZoneId("");
+    onSelectMine(nextId);
+  }
+
+  function chooseSheet(next: SheetIndex) {
+    setSheet(next);
+    setZoneId("");
+  }
 
   return (
     <div className="rounded border border-[#d8dee4] bg-white p-5">
       <div className="flex flex-col gap-2 border-b border-[#e5e9ed] pb-4 md:flex-row md:items-center md:justify-between">
         <div>
           <h2 className="text-lg font-semibold">Mapa operativo</h2>
-          <p className="text-sm text-[#52616b]">{mine?.name ?? "Sin mina seleccionada"}</p>
+          <p className="text-sm text-[#52616b]">
+            {mine?.name ?? "Sin mina seleccionada"}
+            {/roble/i.test(mine?.name ?? "") ? <span className="ml-2 rounded border border-[#c5ddd8] bg-[#e7f3f1] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#24575a]">Principal</span> : null}
+          </p>
         </div>
-        <select className="rounded border border-[#c7d0d8] px-3 py-2 text-sm" value={mine?.id ?? ""} onChange={(event) => onSelectMine(event.target.value)}>
+        <select className="rounded border border-[#c7d0d8] px-3 py-2 text-sm" value={mine?.id ?? ""} onChange={(event) => chooseMine(event.target.value)}>
           {mines.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
       </div>
-      <div className="mt-5 grid gap-4 lg:grid-cols-[1fr_280px]">
-        <div>
-          <p className="mb-3 text-sm text-[#52616b]">{planCaption[minePlan(mine?.name)]} Arrastra el plano, usa la rueda para acercar y haz clic en un punto para ver quién está ahí. La posición sigue siendo la estimada por el nodo, no un GPS.</p>
-          <div className="overflow-hidden rounded border border-[#d8dee4]">
-            <OperationalMap plan={minePlan(mine?.name)} points={mapPoints(visibleDevices, gateways, xs, ys)} />
-          </div>
+      <p className="mt-4 text-sm leading-6 text-[#52616b]">{planCaption[plan]} La hoja que eliges es el nivel que estás viendo. Un nodo o una persona de otra hoja no se dibuja aquí. La posición sigue siendo la del plano, no un GPS.</p>
+      <div className="mt-4 flex flex-wrap items-end gap-1">
+        {([1, 2, 3, 4] as SheetIndex[]).map((item) => (
+          <button
+            key={item}
+            type="button"
+            onClick={() => chooseSheet(item)}
+            className={`rounded-t border px-3 py-2 text-left ${item === sheet ? "border-[#2f6f73] bg-white" : "border-[#d8dee4] bg-[#e7eef0] text-[#52616b]"}`}
+          >
+            <span className="block text-[10px] font-semibold uppercase tracking-[0.14em]">Hoja {item}</span>
+            <span className="text-sm font-semibold">{sheetLabels[item]}</span>
+          </button>
+        ))}
+      </div>
+      <div className="grid gap-4 border border-[#d8dee4] p-3 lg:grid-cols-[1fr_320px]">
+        <div className="overflow-hidden rounded border border-[#d8dee4]">
+          <OperationalMap
+            plan={plan}
+            sheet={sheet}
+            points={points}
+            onSelectPoint={(point) => {
+              if (point.kind === "zone") setZoneId(point.id === zoneId ? "" : point.id);
+            }}
+          />
         </div>
         <div className="max-h-[560px] space-y-3 overflow-y-auto overscroll-contain pr-1">
-          {mine?.zones?.map((zone: any) => <Row key={zone.id} title={zone.name} meta={zone.level ?? "Sin nivel"} status="active" detail="Zona monitoreada" />)}
+          <div className="sticky top-0 z-10 bg-white pb-1">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#6b7a84]">Zonas de esta hoja</p>
+              {selectedZone ? <button type="button" onClick={() => setZoneId("")} className="rounded border border-[#c5ddd8] bg-[#e7f3f1] px-2 py-1 text-[11px] font-semibold text-[#24575a]">Ver toda la hoja</button> : null}
+            </div>
+            <p className="mt-1 text-xs text-[#52616b]">En orden, de la entrada hacia el fondo. El color es el mismo del plano.</p>
+          </div>
+          {zones.map((zone: any, index: number) => {
+            const color = zonePalette[index % zonePalette.length];
+            const nodesHere = visibleGateways.filter((gateway) => gateway.zoneId === zone.id).length;
+            const peopleHere = visibleDevices.filter((device) => device.zoneId === zone.id).length;
+            const active = zone.id === zoneId;
+            return (
+              <button
+                key={zone.id}
+                type="button"
+                onClick={() => setZoneId(active ? "" : zone.id)}
+                className="block w-full rounded px-3 py-2 text-left"
+                style={{
+                  borderStyle: "solid",
+                  borderTopWidth: 1,
+                  borderRightWidth: 1,
+                  borderBottomWidth: 1,
+                  borderLeftWidth: 4,
+                  borderTopColor: active ? color : "#e5e9ed",
+                  borderRightColor: active ? color : "#e5e9ed",
+                  borderBottomColor: active ? color : "#e5e9ed",
+                  borderLeftColor: color,
+                  background: active ? `${color}18` : "#f8fafb"
+                }}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <p className="font-semibold text-[#172026]">{zone.name}</p>
+                  <span className="rounded-full px-2 py-0.5 text-[10px] font-semibold text-white" style={{ background: color }}>{index + 1}</span>
+                </div>
+                <p className="mt-0.5 text-xs text-[#52616b]">{zone.level ?? sheetLabels[sheet]}</p>
+                <div className="mt-2 flex flex-wrap gap-1">
+                  <span className="rounded border border-[#d8dee4] bg-white px-2 py-0.5 text-[11px] text-[#2f3b43]">{nodesHere} {nodesHere === 1 ? "nodo" : "nodos"}</span>
+                  <span className="rounded border border-[#d8dee4] bg-white px-2 py-0.5 text-[11px] text-[#2f3b43]">{peopleHere} {peopleHere === 1 ? "equipo" : "equipos"}</span>
+                </div>
+              </button>
+            );
+          })}
+          {zones.length === 0 ? <p className="text-sm text-[#52616b]">Esta hoja todavía no tiene zonas.</p> : null}
+          <div className="rounded border border-[#e5e9ed] bg-[#f8fafb] p-3">
+            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#6b7a84]">{selectedZone ? selectedZone.name : `Hoja ${sheet} · ${sheetLabels[sheet]}`}</p>
+            <MapPointList title="Nodos" points={listedNodes} />
+            <MapPointList title="Equipos" points={listedDevices} />
+            {listed.length === 0 ? <p className="mt-2 text-sm text-[#52616b]">Nada asignado en esta vista.</p> : null}
+          </div>
         </div>
       </div>
     </div>
   );
 }
 
-function mapPoints(devices: any[], gateways: any[], xs: number[], ys: number[]): OperationalPoint[] {
-  const nodeSlots = [
-    { x: 12, y: 18 },
-    { x: 50, y: 34 },
-    { x: 78, y: 66 },
-    { x: 32, y: 76 },
-    { x: 84, y: 44 }
-  ];
-  const nodes = gateways.map((gateway, index) => {
+function toneRank(tone: string) {
+  if (tone === "critical") return 0;
+  if (tone === "warning") return 1;
+  return 2;
+}
+
+function toneSwatch(tone: string) {
+  if (tone === "critical") return "#a54848";
+  if (tone === "warning") return "#b08a27";
+  return "#2f6f73";
+}
+
+function toneWord(tone: string) {
+  if (tone === "critical") return "Crítico";
+  if (tone === "warning") return "Revisión";
+  return "Estable";
+}
+
+function MapPointList({ title, points }: { title: string; points: OperationalPoint[] }) {
+  if (points.length === 0) return null;
+  return (
+    <div className="mt-3">
+      <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#6b7a84]">{title}</p>
+      <div className="mt-1 space-y-1">
+        {points.map((point) => (
+          <div key={point.id} className="flex items-start gap-2 rounded bg-white px-2 py-1.5">
+            <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ background: toneSwatch(point.tone) }} />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium text-[#172026]">{point.title}</p>
+              <p className="text-xs text-[#52616b]">{toneWord(point.tone)}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function onThisSheet(entity: { zone?: { sheetIndex?: number | null; level?: string | null } | null }, sheet: SheetIndex) {
+  if (entity.zone) return sheetOf(entity.zone) === sheet;
+  return sheet === 1;
+}
+
+function mapPoints(devices: any[], gateways: any[], zones: any[], sheet: SheetIndex, selectedZoneId: string): OperationalPoint[] {
+  const zonePoints = zones.flatMap((zone, index) => {
+    if (typeof zone.anchorX !== "number" || typeof zone.anchorY !== "number") return [];
+    return [{
+      id: zone.id,
+      kind: "zone" as const,
+      title: zone.name,
+      subtitle: `${zone.level ?? sheetLabels[sheet]} · hoja ${sheet}. Toca para ver sus nodos y equipos.`,
+      x: placeOnPlan(zone.anchorX),
+      y: placeOnPlan(zone.anchorY),
+      tone: "ok" as const,
+      zoneId: zone.id,
+      color: zonePalette[index % zonePalette.length],
+      hot: Boolean(selectedZoneId) && zone.id === selectedZoneId,
+      dim: Boolean(selectedZoneId) && zone.id !== selectedZoneId
+    }];
+  });
+  const nodes = gateways.flatMap((gateway) => {
+    if (!onThisSheet(gateway, sheet)) return [];
     const fixed = fixedNodes[gateway.code];
-    const slot = nodeSlots[index % nodeSlots.length];
+    const x = typeof gateway.posX === "number" ? gateway.posX : fixed?.x;
+    const y = typeof gateway.posY === "number" ? gateway.posY : fixed?.y;
+    if (typeof x !== "number" || typeof y !== "number") return [];
     const tone = gateway.status === "offline" ? "critical" : gateway.status === "warning" ? "warning" : "ok";
-    return {
+    return [{
       id: gateway.id,
       kind: "node" as const,
       title: gateway.code,
-      subtitle: `Nodo LoRa · ${gateway.status ?? "sin estado"}`,
-      x: typeof gateway.posX === "number" ? placeOnPlan(gateway.posX) : fixed?.x ?? slot.x,
-      y: typeof gateway.posY === "number" ? placeOnPlan(gateway.posY) : fixed?.y ?? slot.y,
-      tone: tone as OperationalPoint["tone"]
-    };
+      subtitle: `${gateway.name} · ${gateway.zone?.name ?? "sin zona"} · hoja ${sheet}`,
+      x: placeOnPlan(x),
+      y: placeOnPlan(y),
+      tone: tone as OperationalPoint["tone"],
+      zoneId: gateway.zoneId ?? "",
+      dim: Boolean(selectedZoneId) && gateway.zoneId !== selectedZoneId
+    }];
   });
-  const wearables = devices.map((device, index) => {
+  const wearables = devices.flatMap((device) => {
+    if (!onThisSheet(device, sheet)) return [];
     const location = device.locations?.[0];
+    const x = typeof device.posX === "number" ? device.posX : location?.x;
+    const y = typeof device.posY === "number" ? device.posY : location?.y;
+    if (typeof x !== "number" || typeof y !== "number") return [];
     const vitals = device.vitalSigns?.[0];
     const heartLevel = heartRateLevel(vitals?.heartRate);
     const oxygenLevel = spo2Level(vitals?.spo2);
@@ -1286,30 +1499,23 @@ function mapPoints(devices: any[], gateways: any[], xs: number[], ys: number[]):
       : heartLevel === "warning" || oxygenLevel === "warning" || device.status === "warning"
         ? "warning"
         : "ok";
-    return {
+    return [{
       id: device.id,
       kind: "device" as const,
       title: device.code,
-      subtitle: `${device.miner?.fullName ?? "Sin minero"} · ${vitals?.heartRate ?? "N/D"} bpm · SpO2 ${vitals?.spo2 ?? "N/D"}%`,
-      x: mapPercent(location?.x, xs, index, 16 + (index % 5) * 12),
-      y: mapPercent(location?.y, ys, index, 22 + (index % 4) * 14),
-      tone: tone as OperationalPoint["tone"]
-    };
+      subtitle: `${device.miner?.fullName ?? "Sin minero"} · ${device.zone?.name ?? "sin zona"} · ${vitals?.heartRate ?? "N/D"} bpm`,
+      x: placeOnPlan(x),
+      y: placeOnPlan(y),
+      tone: tone as OperationalPoint["tone"],
+      zoneId: device.zoneId ?? "",
+      dim: Boolean(selectedZoneId) && device.zoneId !== selectedZoneId
+    }];
   });
-  return [...nodes, ...wearables];
+  return [...zonePoints, ...nodes, ...wearables];
 }
 
 function placeOnPlan(value: number) {
   return Math.min(97, Math.max(3, value));
-}
-
-function mapPercent(value: number | undefined, values: number[], index: number, fallback: number) {
-  if (typeof value !== "number" || values.length === 0) return placeOnPlan(fallback);
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  if (min >= 0 && max <= 100) return placeOnPlan(value);
-  if (max === min) return 50;
-  return placeOnPlan(3 + ((value - min) / (max - min)) * 94);
 }
 
 function UsersAdmin({ users, roles, mines, form, setForm, createUser, updateUserRole, updateUserMines }: any) {
@@ -1460,16 +1666,23 @@ function Panel({ title, subtitle, children }: { title: string; subtitle: string;
   );
 }
 
-function Row({ title, meta, status, detail }: { title: string; meta: string; status: string; detail: string }) {
+function Row({ title, meta, status, detail, severity }: { title: string; meta: string; status: string; detail: string; severity?: string }) {
+  const frame = severity === "critical" ? "border-[#e4b4b4] bg-[#fff6f6]" : severity === "high" ? "border-[#ead7a4] bg-[#fffdf6]" : "border-[#d8dee4]";
   return (
-    <article className="soft-in rounded border border-[#d8dee4] p-4 transition hover:border-[#2f6f73]">
+    <article className={`soft-in relative overflow-hidden rounded border p-4 transition hover:border-[#2f6f73] ${frame}`}>
+      {severity === "critical" || severity === "high" ? (
+        <span className={`absolute inset-y-0 left-0 w-1 ${severity === "critical" ? "bg-[#a54848]" : "bg-[#b08a27]"}`} />
+      ) : null}
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div>
           <p className="font-semibold">{title}</p>
           <p className="text-sm text-[#52616b]">{meta}</p>
           <p className="mt-1 text-xs text-[#6b7a84]">{detail}</p>
         </div>
-        <span className={`w-fit rounded border px-3 py-1 text-xs font-semibold ${statusClass(status)}`}>{status}</span>
+        <div className="flex flex-row gap-2 md:flex-col md:items-end">
+          {severity ? <span className={`w-fit rounded border px-3 py-1 text-xs font-semibold uppercase ${severityChipClass(severity)}`}>{severityLabel(severity)}</span> : null}
+          <span className={`w-fit rounded border px-3 py-1 text-xs font-semibold ${statusClass(status)}`}>{status}</span>
+        </div>
       </div>
     </article>
   );

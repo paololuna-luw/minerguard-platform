@@ -1,21 +1,27 @@
 "use client";
 
 import { useEffect } from "react";
-import { CircleMarker, ImageOverlay, MapContainer, Popup, Tooltip, useMap } from "react-leaflet";
+import { CircleMarker, ImageOverlay, MapContainer, Popup, Tooltip, useMap, useMapEvents } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { sheetLayouts, type PlanId, type SheetIndex, type SheetLayout } from "@minerguard/shared";
 
 export type OperationalPoint = {
   id: string;
-  kind: "device" | "node";
+  kind: "device" | "node" | "zone";
   title: string;
   subtitle: string;
   x: number;
   y: number;
   tone: "ok" | "warning" | "critical";
+  zoneId?: string;
+  dim?: boolean;
+  color?: string;
+  hot?: boolean;
 };
 
-export type MinePlanId = "esperanza" | "sur" | "roble" | "generico";
+export type MinePlanId = PlanId;
+export type { SheetIndex };
 
 type Pt = [number, number];
 
@@ -65,9 +71,23 @@ function northArrow() {
   </g>`;
 }
 
-// Las labores principales pasan por las coordenadas ya guardadas.
-// Si el trazo se aparta de esos puntos, los marcadores quedan en roca.
-const plans: Record<MinePlanId, string> = {
+function bodyFromLayout(layout: SheetLayout) {
+  return `${layout.rooms.map((item) => room(item.x, item.y, item.rx, item.ry)).join("")}
+    ${layout.drifts.map((line) => drift(line, line.length > 4 ? 26 : 22)).join("")}
+    ${layout.labels.map((item) => label(item.x, item.y, item.text)).join("")}
+    ${label(16, 94, layout.caption, 20)}
+    ${northArrow()}`;
+}
+
+const rock: Record<MinePlanId, { tint: string; hatch: string }> = {
+  esperanza: { tint: "#e7eef0", hatch: `<path d="M0 36H36" fill="none" stroke="#d5e0e4" stroke-width="1"/>` },
+  sur: { tint: "#e8eee6", hatch: `<path d="M0 36 L36 0" fill="none" stroke="#d3ddd4" stroke-width="1"/>` },
+  roble: { tint: "#dfe7ea", hatch: `<path d="M0 18H36M18 0V36" fill="none" stroke="#c5d2d6" stroke-width="1"/>` },
+  generico: { tint: "#e7eef0", hatch: `<path d="M0 0H36V36" fill="none" stroke="#d5e0e4" stroke-width="1"/>` }
+};
+
+// La hoja 1 conserva el trazo que ya coincidía con las coordenadas guardadas.
+const legacyBody: Record<MinePlanId, string> = {
   esperanza: sheet(
     "rock-esperanza",
     "#e7eef0",
@@ -83,7 +103,7 @@ const plans: Record<MinePlanId, string> = {
     ${label(24, 40, "Rampa")}
     ${label(55, 78, "Nv inferior")}
     ${label(72, 16, "Nv superior")}
-    ${label(18, 93, "Esperanza Norte  ·  acceso corto", 22)}
+    ${label(18, 93, "Esperanza Norte · hoja 1 · acceso", 22)}
     ${northArrow()}`
   ),
   sur: sheet(
@@ -104,7 +124,7 @@ const plans: Record<MinePlanId, string> = {
     ${label(58, 52, "Retorno")}
     ${label(58, 86, "Nivel fondo")}
     ${label(58, 30, "Ventilacion")}
-    ${label(18, 94, "San Rafael Sur  ·  rampa en zigzag", 22)}
+    ${label(18, 94, "San Rafael Sur · hoja 1 · acceso", 22)}
     ${northArrow()}`
   ),
   roble: sheet(
@@ -139,7 +159,7 @@ const plans: Record<MinePlanId, string> = {
     ${label(78, 80, "Refugio")}
     ${label(54, 6, "Frente norte")}
     ${label(70, 42, "Lazo este")}
-    ${label(16, 96, "El Roble  ·  cuatro niveles", 22)}
+    ${label(16, 96, "El Roble · hoja 1 · corte general", 22)}
     ${northArrow()}`
   ),
   generico: sheet(
@@ -155,14 +175,24 @@ const plans: Record<MinePlanId, string> = {
     ${label(28, 18, "Nivel alto")}
     ${label(28, 46, "Nivel medio")}
     ${label(28, 74, "Nivel bajo")}
-    ${label(24, 92, "Plano de referencia", 22)}
+    ${label(24, 92, "Referencia · hoja 1", 22)}
     ${northArrow()}`
   )
 };
 
-const planUrls = Object.fromEntries(
-  Object.entries(plans).map(([id, svg]) => [id, `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`])
-) as Record<MinePlanId, string>;
+const planCache = new Map<string, string>();
+
+function planUrl(plan: MinePlanId, sheetIndex: SheetIndex) {
+  const key = `${plan}-${sheetIndex}`;
+  const cached = planCache.get(key);
+  if (cached) return cached;
+  const svg = sheetIndex === 1
+    ? legacyBody[plan]
+    : sheet(key, rock[plan].tint, rock[plan].hatch, bodyFromLayout(sheetLayouts[plan][sheetIndex]));
+  const url = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+  planCache.set(key, url);
+  return url;
+}
 
 function FitPlan() {
   const map = useMap();
@@ -186,10 +216,36 @@ function FitPlan() {
   return null;
 }
 
-export default function OperationalMap({ points, plan }: { points: OperationalPoint[]; plan: MinePlanId }) {
+function PickEvents({ onPick }: { onPick?: (point: { x: number; y: number }) => void }) {
+  useMapEvents({
+    click(event) {
+      if (!onPick) return;
+      const x = Math.min(100, Math.max(0, event.latlng.lng));
+      const y = Math.min(100, Math.max(0, 100 - event.latlng.lat));
+      onPick({ x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 });
+    }
+  });
+  return null;
+}
+
+export default function OperationalMap({
+  points,
+  plan,
+  sheet = 1,
+  height = 560,
+  onPick,
+  onSelectPoint
+}: {
+  points: OperationalPoint[];
+  plan: MinePlanId;
+  sheet?: SheetIndex;
+  height?: number;
+  onPick?: (point: { x: number; y: number }) => void;
+  onSelectPoint?: (point: OperationalPoint) => void;
+}) {
   return (
     <MapContainer
-      key={plan}
+      key={`${plan}-${sheet}`}
       crs={L.CRS.Simple}
       center={[50, 50]}
       zoom={0}
@@ -199,34 +255,66 @@ export default function OperationalMap({ points, plan }: { points: OperationalPo
       scrollWheelZoom
       attributionControl={false}
       className="operational-map"
-      style={{ height: 560, width: "100%", background: "#e7eef0" }}
+      style={{ height, width: "100%", background: "#e7eef0", cursor: onPick ? "crosshair" : undefined }}
     >
       <FitPlan />
-      <ImageOverlay url={planUrls[plan]} bounds={[[0, 0], [100, 100]]} />
+      <PickEvents onPick={onPick} />
+      <ImageOverlay url={planUrl(plan, sheet)} bounds={[[0, 0], [100, 100]]} interactive={false} />
       {points.map((point) => (
         <CircleMarker
           key={point.id}
           center={[100 - point.y, point.x]}
-          radius={point.kind === "node" ? 7 : 10}
+          radius={point.kind === "zone" ? (point.hot ? 11 : 8) : point.kind === "node" ? 7 : 10}
+          eventHandlers={onSelectPoint ? { click: () => onSelectPoint(point) } : undefined}
           pathOptions={{
             color: "#ffffff",
-            weight: 2,
-            fillColor: toneColor[point.tone],
-            fillOpacity: 0.95,
-            className: point.tone === "ok" ? "mg-marker" : "mg-marker mg-marker-live"
+            weight: point.hot ? 3 : 2,
+            fillColor: point.kind === "zone" ? (point.color ?? "#1f4d6e") : toneColor[point.tone],
+            fillOpacity: point.dim ? 0.22 : 0.95,
+            className: point.tone === "ok" || point.kind === "zone" ? "mg-marker" : "mg-marker mg-marker-live"
           }}
         >
           <Tooltip direction="top" offset={[0, -6]} opacity={1}>
             {point.title}
           </Tooltip>
-          <Popup>
-            <div className="mg-popup">
-              <strong>{point.title}</strong>
-              <p>{point.subtitle}</p>
-            </div>
-          </Popup>
+          {onPick ? null : (
+            <Popup>
+              <div className="mg-popup">
+                <strong>{point.title}</strong>
+                <p>{point.subtitle}</p>
+              </div>
+            </Popup>
+          )}
         </CircleMarker>
       ))}
     </MapContainer>
   );
+}
+
+export function PlanPicker({
+  plan,
+  sheet = 1,
+  x,
+  y,
+  onPick
+}: {
+  plan: MinePlanId;
+  sheet?: SheetIndex;
+  x?: number | null;
+  y?: number | null;
+  onPick: (point: { x: number; y: number }) => void;
+}) {
+  const draft: OperationalPoint[] = typeof x === "number" && typeof y === "number"
+    ? [{
+      id: "draft",
+      kind: "device",
+      title: "Aquí",
+      subtitle: `${x.toFixed(1)}, ${y.toFixed(1)}`,
+      x,
+      y,
+      tone: "ok"
+    }]
+    : [];
+
+  return <OperationalMap plan={plan} sheet={sheet} points={draft} height={300} onPick={onPick} />;
 }

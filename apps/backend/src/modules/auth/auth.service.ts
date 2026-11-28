@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { Injectable, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, Injectable, UnauthorizedException } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
 import { createPasswordHash, verifyPassword } from "./password";
 
@@ -94,7 +94,7 @@ export class AuthService {
 
   async changePassword(token: string, currentPassword: string, newPassword: string) {
     if (newPassword.length < 8) {
-      throw new UnauthorizedException("Password must have at least 8 characters");
+      throw new BadRequestException("La nueva contrasena debe tener al menos 8 caracteres");
     }
 
     const session = await this.prisma.authSession.findUnique({
@@ -107,7 +107,7 @@ export class AuthService {
     }
 
     if (!verifyPassword(currentPassword, session.user.passwordHash)) {
-      throw new UnauthorizedException("Invalid current password");
+      throw new BadRequestException("La contrasena actual no coincide");
     }
 
     await this.prisma.user.update({
