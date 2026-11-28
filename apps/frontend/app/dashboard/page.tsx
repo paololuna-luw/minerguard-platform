@@ -671,12 +671,12 @@ export default function DashboardPage() {
     <main className="network-bg h-dvh bg-[#f4f6f8] text-[#172026]">
       <div className="flex h-full min-h-0 flex-col overflow-hidden">
       <header className="mg-crest z-[80] shrink-0 border-b border-[#d8dee4] bg-white">
-        <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-4 md:flex-row md:items-center md:justify-between">
-          <div className="flex items-center gap-4">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 md:py-4">
+          <div className="flex min-w-0 items-center gap-4">
             <button type="button" onClick={() => openView("overview")} className="rounded" aria-label="Ir al resumen">
               <BrandLogo />
             </button>
-            <div className="hidden border-l border-[#d8dee4] pl-4 sm:block">
+            <div className="hidden min-w-0 border-l border-[#d8dee4] pl-4 md:block">
               <p className="text-sm font-medium text-[#172026]">Centro de monitoreo operativo</p>
               {companyDraft === null ? (
                 <p className="flex items-center gap-2 text-xs text-[#52616b]">
@@ -708,21 +708,22 @@ export default function DashboardPage() {
               )}
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-3 text-sm">
+          <div className="flex shrink-0 items-center text-sm">
             <div className="relative">
               <button
                 onClick={() => setSessionOpen((value) => !value)}
-                className="flex items-center gap-3 rounded border border-[#d8dee4] bg-[#f8fafb] px-3 py-2 text-left transition hover:border-[#2f6f73] hover:bg-white"
+                className="grid h-11 w-11 place-items-center rounded border border-[#d8dee4] bg-[#f8fafb] text-[#2f6f73] transition hover:border-[#2f6f73] hover:bg-white md:flex md:h-auto md:w-auto md:items-center md:gap-3 md:px-3 md:py-2 md:text-left"
                 aria-expanded={sessionOpen}
+                aria-label={`Sesión de ${user.fullName ?? user.username}`}
               >
-                <div className="grid h-9 w-9 place-items-center rounded bg-white text-[#2f6f73] shadow-sm">
+                <div className="grid h-9 w-9 place-items-center rounded text-[#2f6f73] md:bg-white md:shadow-sm">
                   <UserIcon size={22} />
                 </div>
-                <div className="min-w-0">
+                <div className="hidden min-w-0 md:block">
                   <p className="truncate font-semibold leading-tight text-[#172026]">{user.fullName ?? user.username}</p>
                   <p className="text-xs text-[#52616b]">@{user.username}</p>
                 </div>
-                <span className="flex items-center gap-1 rounded border border-[#8bbf9f] bg-[#eef8f1] px-2 py-1 text-xs font-semibold text-[#285b35]">
+                <span className="hidden items-center gap-1 rounded border border-[#8bbf9f] bg-[#eef8f1] px-2 py-1 text-xs font-semibold text-[#285b35] md:flex">
                   <ShieldIcon />
                   {primaryRole}
                 </span>
@@ -756,20 +757,12 @@ export default function DashboardPage() {
             </div>
           </div>
         </div>
-        <div className="border-t border-[#eef2f4]">
-          <div className="mx-auto flex max-w-7xl gap-2 overflow-x-auto px-4 py-2">
-            <SignalPill label="Minas" value={String(mines.length)} />
-            <SignalPill label="Personal activo" value={String(data.summary.minersActive)} />
-            <SignalPill label="Nodos en línea" value={String(data.summary.gatewaysOnline)} />
-            <SignalPill label="Alertas vivas" value={String(data.summary.alertsOpen)} tone={data.summary.alertsOpen > 0 ? "warn" : "ok"} />
-            <SignalPill label="Críticas" value={String(data.alerts.filter((alert) => alert.severity === "critical" && alert.status !== "resolved").length)} tone="bad" />
-          </div>
-        </div>
       </header>
 
       <div ref={boardRef} className="min-h-0 flex-1 overflow-y-auto lg:overflow-hidden">
       <div className="mx-auto grid w-full max-w-7xl gap-5 px-4 py-5 lg:h-full lg:grid-cols-[220px_1fr] lg:overflow-hidden">
-        <nav className="mg-crest rounded border border-[#d8dee4] bg-white p-2 lg:min-h-0 lg:overflow-y-auto" aria-label="Secciones">
+        <nav className="mg-crest flex flex-col rounded border border-[#d8dee4] bg-white p-2 lg:min-h-0 lg:overflow-hidden" aria-label="Secciones">
+          <div className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
           <div className="mg-nav-scroll flex gap-2 overflow-x-auto lg:hidden">
             {phoneNavKeys.map((key) => visibleNav.find((item) => item.key === key)).filter((item): item is (typeof visibleNav)[number] => Boolean(item)).map((item) => (
               <button
@@ -819,6 +812,15 @@ export default function DashboardPage() {
                 </div>
               );
             })}
+          </div>
+          </div>
+          <div className="mt-2 hidden shrink-0 border-t border-[#e5e9ed] pt-2 lg:grid" aria-label="Cifras del turno">
+            <p className="px-2 pb-1 text-[10px] font-bold uppercase tracking-[0.16em] text-[#6b7a84]">Del turno</p>
+            <SignalRow label="Minas" value={String(mines.length)} onClick={() => openView("mines")} />
+            <SignalRow label="Personal activo" value={String(data.summary.minersActive)} onClick={() => openView("miners")} />
+            <SignalRow label="Nodos en línea" value={String(data.summary.gatewaysOnline)} onClick={() => openView("gateways")} />
+            <SignalRow label="Alertas vivas" value={String(data.summary.alertsOpen)} tone={data.summary.alertsOpen > 0 ? "warn" : "ok"} onClick={() => openView("alerts")} />
+            <SignalRow label="Críticas" value={String(data.alerts.filter((alert) => alert.severity === "critical" && alert.status !== "resolved").length)} tone="bad" onClick={() => openView("alerts")} />
           </div>
         </nav>
 
@@ -2049,14 +2051,16 @@ function Info({ label, value }: { label: string; value: string }) {
   );
 }
 
-function SignalPill({ label, value, tone = "ok" }: { label: string; value: string; tone?: "ok" | "warn" | "bad" }) {
+function SignalRow({ label, value, tone = "ok", onClick }: { label: string; value: string; tone?: "ok" | "warn" | "bad"; onClick: () => void }) {
   const dot = tone === "bad" ? "bg-[#a54848]" : tone === "warn" ? "bg-[#b08a27]" : "bg-[#3d7a4a]";
   return (
-    <span className="inline-flex shrink-0 items-center gap-2 rounded-full border border-[#d8dee4] bg-[#f8fafb] px-3 py-1 text-xs text-[#52616b]">
-      <span className={`h-1.5 w-1.5 rounded-full ${dot}`} aria-hidden="true" />
-      <span className="uppercase tracking-[0.12em]">{label}</span>
-      <span className="font-semibold text-[#172026]">{value}</span>
-    </span>
+    <button type="button" onClick={onClick} className="flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left hover:bg-[#f4f6f8]">
+      <span className="flex min-w-0 items-center gap-2 text-[11px] text-[#52616b]">
+        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dot}`} aria-hidden="true" />
+        <span className="truncate">{label}</span>
+      </span>
+      <span className="text-sm font-semibold text-[#172026]">{value}</span>
+    </button>
   );
 }
 
