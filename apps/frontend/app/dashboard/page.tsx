@@ -1,7 +1,8 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { planOfMine, sheetLabels, type SheetIndex } from "@minerguard/shared";
 import { sheetOf } from "../components/asset-codes";
 import type { OperationalPoint } from "../components/operational-map";
@@ -311,6 +312,8 @@ export default function DashboardPage() {
     severity: "all"
   });
   const [sessionOpen, setSessionOpen] = useState(false);
+  const sessionButtonRef = useRef<HTMLButtonElement>(null);
+  const [sessionBox, setSessionBox] = useState<{ top: number; right: number } | null>(null);
   const [companyDraft, setCompanyDraft] = useState<string | null>(null);
 
   const boardRef = useRef<HTMLDivElement>(null);
@@ -652,6 +655,19 @@ export default function DashboardPage() {
     };
   }, [token, selectedMiner?.id, data]);
 
+  useLayoutEffect(() => {
+    if (!sessionOpen) return;
+    function place() {
+      const button = sessionButtonRef.current;
+      if (!button) return;
+      const rect = button.getBoundingClientRect();
+      setSessionBox({ top: rect.bottom + 10, right: Math.max(16, window.innerWidth - rect.right) });
+    }
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [sessionOpen]);
+
   function openView(key: ViewKey) {
     setSessionOpen(false);
     setView(key);
@@ -711,6 +727,7 @@ export default function DashboardPage() {
           <div className="flex shrink-0 items-center text-sm">
             <div className="relative">
               <button
+                ref={sessionButtonRef}
                 onClick={() => setSessionOpen((value) => !value)}
                 className="grid h-11 w-11 place-items-center rounded border border-[#d8dee4] bg-[#f8fafb] text-[#2f6f73] transition hover:border-[#2f6f73] hover:bg-white md:flex md:h-auto md:w-auto md:items-center md:gap-3 md:px-3 md:py-2 md:text-left"
                 aria-expanded={sessionOpen}
@@ -729,31 +746,38 @@ export default function DashboardPage() {
                 </span>
               </button>
 
-              {sessionOpen ? (
-                <div className="absolute right-0 top-[calc(100%+10px)] z-[100] w-[min(360px,calc(100vw-2rem))] rounded border border-[#d8dee4] bg-white p-4 text-sm shadow-xl">
-                  <div className="flex items-start gap-3 border-b border-[#e5e9ed] pb-3">
-                    <div className="grid h-10 w-10 place-items-center rounded bg-[#eef8f1] text-[#2f6f73]">
-                      <UserIcon size={22} />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="truncate font-semibold text-[#172026]">{user.fullName ?? "Usuario sin nombre"}</p>
-                      <p className="text-xs text-[#52616b]">@{user.username}</p>
-                    </div>
-                  </div>
-                  <div className="mt-3 grid gap-2">
-                    <InfoLine label="Rol" value={user.roles.map((role) => role.name).join(", ")} />
-                    <InfoLine label="Estado" value={user.status} />
-                    <InfoLine label="Correo" value={user.email ?? "No registrado"} />
-                  </div>
-                  <button
-                    onClick={logout}
-                    className="mt-3 flex w-full items-center justify-center gap-2 rounded border border-[#d59b9b] bg-[#fff1f1] px-3 py-2 font-semibold text-[#8a2e2e] transition hover:bg-white"
-                  >
-                    <LogoutIcon />
-                    Salir
-                  </button>
-                </div>
-              ) : null}
+              {sessionOpen && sessionBox
+                ? createPortal(
+                    <div
+                      data-session-menu
+                      className="w-[min(360px,calc(100vw-2rem))] rounded border border-[#d8dee4] bg-white p-4 text-sm shadow-2xl"
+                      style={{ position: "fixed", top: sessionBox.top, right: sessionBox.right, zIndex: 200 }}
+                    >
+                      <div className="flex items-start gap-3 border-b border-[#e5e9ed] pb-3">
+                        <div className="grid h-10 w-10 place-items-center rounded bg-[#eef8f1] text-[#2f6f73]">
+                          <UserIcon size={22} />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-[#172026]">{user.fullName ?? "Usuario sin nombre"}</p>
+                          <p className="text-xs text-[#52616b]">@{user.username}</p>
+                        </div>
+                      </div>
+                      <div className="mt-3 grid gap-2">
+                        <InfoLine label="Rol" value={user.roles.map((role) => role.name).join(", ")} />
+                        <InfoLine label="Estado" value={user.status} />
+                        <InfoLine label="Correo" value={user.email ?? "No registrado"} />
+                      </div>
+                      <button
+                        onClick={logout}
+                        className="mt-3 flex w-full items-center justify-center gap-2 rounded border border-[#d59b9b] bg-[#fff1f1] px-3 py-2 font-semibold text-[#8a2e2e] transition hover:bg-white"
+                      >
+                        <LogoutIcon />
+                        Salir
+                      </button>
+                    </div>,
+                    document.body
+                  )
+                : null}
             </div>
           </div>
         </div>

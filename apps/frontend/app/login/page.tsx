@@ -57,25 +57,6 @@ export default function LoginPage() {
           <h1 className="mt-4 text-4xl font-semibold leading-tight">
             Acceso operativo al monitoreo minero
           </h1>
-          <p className="mt-4 text-base leading-7 text-[#52616b]">
-            Autenticacion interna para administradores, operadores, editores y usuarios de
-            visualizacion.
-          </p>
-          <div className="mt-8 grid gap-3">
-            {[
-              ["Signos vitales", "Pulso y oxígeno junto al nombre de cada persona."],
-              ["Nodo más cercano", "La ubicación es la zona y el nodo LoRa del frente."],
-              ["Alertas por mina", "Cada aviso nombra el socavón y se puede filtrar."]
-            ].map(([title, copy]) => (
-              <div key={title} className="mg-crest rounded border border-[#d8dee4] bg-white/80 px-4 py-3">
-                <p className="flex items-center gap-2 text-sm font-semibold">
-                  <span className="mg-diamond" aria-hidden="true" />
-                  {title}
-                </p>
-                <p className="mt-1 text-sm text-[#52616b]">{copy}</p>
-              </div>
-            ))}
-          </div>
         </div>
       </section>
 
